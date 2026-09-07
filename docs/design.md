@@ -1,0 +1,129 @@
+# 설계 문서
+
+## 배경
+
+`du`/`df`를 여러 번 실행하며 손으로 큰 디렉토리를 찾아 내려가던 작업을 한 번의 실행으로
+대체하기 위한 도구다. 목표는 "용량이 어디에 몰려 있는지"를 사람이 읽기 좋은 트리로 즉시
+보여주는 것이지, `du` 전체 출력을 대체하는 범용 파일 브라우저가 아니다.
+
+## 아키텍처
+
+```
+cmd/main.go
+    └─ internal/cli   (Cobra 루트 커맨드, 플래그 파싱)
+          ├─ internal/diskusage  (스캔 + 트리 확장 + 볼륨 조회)
+          └─ internal/output     (human 트리 렌더링 / JSON 인코딩)
+```
+
+의존 방향은 `cli → diskusage, output`, `output → diskusage`다. `diskusage`는 어느 쪽도
+참조하지 않는 순수 도메인 패키지다.
+
+## 핵심 알고리즘 — 단일 순회 + 표시 필터
+
+전체 파일을 나열하면 신호보다 잡음이 많다. 하지만 **크기 계산 자체를 스킵할 방법은 없다** —
+어떤 자식을 "보여줄지" 판단하려면 그 크기를 먼저 알아야 하기 때문이다(threshold를 적용하려면
+threshold를 적용할 값이 먼저 있어야 한다). 그래서 이 도구는 "파일 순회"와 "표시 필터"를
+분리한다.
+
+1. **순회는 정확히 1번.** `internal/diskusage/tree.go`의 `buildSubtree`는 `filepath.WalkDir`
+   한 번으로 하위 전체를 훑으면서, 만난 파일마다 그 파일의 모든 조상 디렉토리(`MaxDepth`
+   이내로 이미 만들어진 노드만)에 크기를 누적한다. `MaxDepth`보다 깊은 파일도 크기는
+   가장 가까운 상위 노드에 정확히 반영된다 — 노드를 "만들지 않을 뿐" 크기 계산에서
+   빠지지 않는다.
+2. **표시는 트리 생성 후 필터.** `applyLimits`가 각 레벨을 크기 내림차순 정렬하고,
+   `TopN`(기본 10)개를 넘는 항목은 `TruncatedN`/`TruncatedSize`로 접고, 자식 크기가 부모의
+   `Threshold`(기본 0.05 = 5%) 미만이면 그 자식의 `Children`을 비운다(크기 자체는 유지) —
+   즉 "안 보여줄" 뿐 값은 정확하다.
+3. **병렬성은 최상위 레벨에서.** `BuildTree`는 스캔 대상의 직계 자식마다 고루틴을 띄워
+   각각 독립적으로 `buildSubtree`를 실행한다.
+
+### 이전 설계의 버그 — depth마다 재순회
+
+최초 구현은 "부모 대비 threshold 이상인 자식만 재귀적으로 펼친다"는 아이디어를 문자
+그대로 구현해서, depth를 확장할 때마다 그 자식의 크기를 처음부터 다시 `DirSize`로
+계산했다. 결과적으로 depth가 깊어질수록 상위 노드가 포함하는 파일들이 여러 번(최대
+`MaxDepth`번) 반복해서 stat 호출되었다 — `/` 같은 큰 트리에서는 이게 치명적이었다(`/System`
+하나를 depth 3으로 스캔하는 데 1분 넘게 걸렸다). "각 파일은 정확히 1번만 방문한다"는
+불변식을 지키는 것이 이 알고리즘의 핵심이며, 앞으로 트리 확장 로직을 바꿀 때도 이
+불변식을 깨서는 안 된다.
+
+## sparse file과 디스크 사용량
+
+**파일 크기는 `os.FileInfo.Size()`(논리/apparent 크기)가 아니라
+`syscall.Stat_t.Blocks * 512`(실제 디스크 블록 사용량)로 계산한다.**
+
+이 도구를 처음 Docker Desktop의 `~/Library/Containers/com.docker.docker`에 돌렸을 때
+460GB로 나왔다 — `du`로는 42GB였다. Docker Desktop의 VM 디스크 이미지가 sparse file이라
+논리 크기는 최대 할당 가능 크기에 가깝게 부풀려져 있고, 실제로 쓰인 블록만 디스크를
+차지한다. `info.Size()`를 그대로 쓰면 이런 파일이 하나만 있어도 전체 보고서가 무의미해진다.
+
+`Stat_t.Blocks`는 POSIX 표준상 항상 512바이트 단위이므로 파일시스템의 실제 블록 크기와
+무관하게 이식성이 있다. macOS(APFS)·Linux 모두에서 동일하게 동작한다.
+
+이 계산 방식 때문에 테스트에서 파일 크기의 정확한 바이트 수를 기대값으로 쓸 수 없다 —
+실제 사용량은 파일시스템 블록 크기(예: APFS 4096B)로 반올림된다. `internal/diskusage`의
+테스트는 `diskUsage()`로 실측한 값을 기대값으로 삼는다(`AGENTS.md` 참고).
+
+## 마운트 경계 — macOS APFS firmlink는 device ID로 구분되지 않는다
+
+`du --one-file-system`과 동등하게, 한 파일시스템을 벗어나면 그 안으로 들어가지 않는다.
+그렇지 않으면 서로 다른 볼륨의 내용이 하나의 트리에 중복으로 나타난다.
+
+일반적인 유닉스에서는 `stat`의 `st_dev`(디바이스 ID)가 부모와 다르면 마운트 경계로 판단할
+수 있다 — `internal/diskusage/scan.go`의 `device()`가 이 방식이고 Linux에서는 이걸로 충분하다.
+
+**macOS는 다르다.** APFS의 "Sealed System Volume"과 그 짝인 Data Volume은 하나의 Volume
+Group으로 묶여 있고, `firmlink`(`/System/Volumes/Data` → `/Users`, `/Library`, `/Applications`
+등으로 노출)로 연결된다. 이 firmlink는 커널 레벨에서 완전히 투명하게 동작해서, **`stat -f
+"%d"`로 확인한 device ID가 시스템 볼륨과 데이터 볼륨에서 동일하다**:
+
+```
+$ stat -f "%N dev=%d" / /System /System/Volumes/Data /System/Volumes/VM
+/ dev=16777233
+/System dev=16777233
+/System/Volumes/Data dev=16777233   ← / 와 같은 dev — firmlink라 구분 불가
+/System/Volumes/VM dev=16777235     ← 진짜 별도 볼륨은 dev가 다름
+```
+
+이 때문에 `device()` 비교만으로는 `/System`을 스캔할 때 `/System/Volumes/Data`(실질적으로
+전체 사용자 데이터, 수백 GB)로 그대로 흘러들어가 버렸다 — 처음 발견했을 때 `/System`이
+273GB로 나왔다(실제로는 22GB).
+
+**해결**: `internal/diskusage/mounts_darwin.go`의 `mountPoints()`가 `unix.Getfsstat`으로
+실제 마운트 테이블(`mount` 명령과 동일한 정보)을 조회해 마운트 지점 경로 집합을 얻는다.
+`buildSubtree`는 이 집합에 정확히 일치하는 경로를 만나면(자기 자신은 제외) `SkipDir`한다.
+`device()` 비교는 이중 안전장치로 그대로 남겨둔다(Linux 등 다른 환경에서는 이게 유일한
+방어선이므로) — `mounts_other.go`(`!darwin`)는 빈 집합을 반환해 그쪽에서는 `device()`만
+작동한다.
+
+**이 로직을 건드릴 때 지켜야 할 것**: 마운트 경계 감지를 device ID 비교만으로 "충분하다"고
+단순화하지 않는다. macOS에서는 위 이유로 반드시 실패한다.
+
+## 볼륨 요약 (df)
+
+`internal/diskusage/volume.go`의 `Volume()`은 `golang.org/x/sys/unix.Statfs`로 `df`와
+동일한 total/used/avail을 구한다. 여러 경로가 같은 마운트에 속하면 볼륨 요약을 중복
+출력하지 않도록 `Total` 값 기준으로 중복 제거한다 — macOS의 `Statfs_t`에는 마운트 지점
+필드(`Mntonname`)가 있지만 Linux에는 없어 이식성 있게 쓸 수 없다. 완벽한 방법은 아니지만
+(총 용량이 우연히 같은 서로 다른 볼륨은 하나로 합쳐진다), 로컬 개발 환경에서는 실용적으로
+충분하다.
+
+## 병렬 스캔
+
+`ScanChildren`은 디렉토리의 직계 자식마다 고루틴을 띄워 `DirSize`를 병렬로 계산한다.
+동시 실행 수는 세마포어로 제한하며 기본값은 `runtime.NumCPU() * 4` — 디스크 I/O 대기가
+섞인 작업이라 CPU 코어 수보다 넉넉하게 잡는다.
+
+## 출력 형식
+
+`internal/output`은 `human`(기본, 터미널 컬러 트리)과 `json` 두 형식을 지원한다. JSON은
+구조체(`diskusage.Node`, `diskusage.VolumeInfo`)를 그대로 직렬화한다 — 이후 GUI(Tauri 등)를
+만들 때 이 CLI를 서브프로세스로 호출해 같은 스캔 로직을 재사용하려는 목적으로 넣어뒀다.
+지금은 소비하는 GUI가 없으므로 이 이상의 API 안정성 보장(버저닝 등)은 하지 않는다.
+
+## 현재 구현 한계
+
+- 심볼릭 링크는 크기 계산에서 제외한다(따라가지 않음) — 순환 참조와 이중 계산을 피하기
+  위해서다. 링크가 큰 파일을 가리켜도 이 도구의 트리에는 반영되지 않는다.
+- 볼륨 중복 제거가 `Total` 값 동일성에 의존한다 (위 "볼륨 요약" 절 참고).
+- TUI(대화형 화면)는 없다. 매 실행마다 전체를 다시 스캔해 정적으로 출력한다.
