@@ -111,3 +111,14 @@ func TestBuildTreeTopNTruncates(t *testing.T) {
 		t.Errorf("kept(%d) + TruncatedSize(%d) = %d, want total %d", kept, tree.TruncatedSize, kept+tree.TruncatedSize, total)
 	}
 }
+
+// TestBuildSubtreeSkipsVanishedPath covers entries deleted between being
+// listed and being walked (common under /tmp). The walk must not fail,
+// otherwise scanEntry used to report the whole parent directory as 0B.
+func TestBuildSubtreeSkipsVanishedPath(t *testing.T) {
+	gone := filepath.Join(t.TempDir(), "gone")
+
+	if _, err := buildSubtree(gone, "gone", 1, nil); err != nil {
+		t.Errorf("buildSubtree on a vanished path returned %v, want nil", err)
+	}
+}

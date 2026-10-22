@@ -112,10 +112,9 @@ func scanEntry(parentPath string, item fs.DirEntry, childMaxDepth int, mounts ma
 		return &Node{Name: item.Name(), Path: path, Size: size}
 	}
 
-	node, err := buildSubtree(path, item.Name(), childMaxDepth, mounts)
-	if err != nil {
-		return &Node{Name: item.Name(), Path: path, IsDir: true}
-	}
+	// On a walk error buildSubtree still returns the sizes counted so far;
+	// keep them rather than reporting the directory as 0B.
+	node, _ := buildSubtree(path, item.Name(), childMaxDepth, mounts)
 	return node
 }
 
@@ -137,7 +136,9 @@ func buildSubtree(path, name string, maxDepth int, mounts map[string]bool) (*Nod
 
 	err := filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if os.IsPermission(err) {
+			// Entries can vanish mid-walk (e.g. temp dirs under /tmp); skip
+			// them instead of aborting, which would drop the whole subtree.
+			if os.IsPermission(err) || os.IsNotExist(err) {
 				return nil
 			}
 			return err
