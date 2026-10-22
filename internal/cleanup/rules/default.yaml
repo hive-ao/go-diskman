@@ -1,0 +1,219 @@
+# 기본 규칙 목록. 형식과 추가 절차는 docs/design-clean.md 「규칙 목록」 참고.
+# 근거(reason)와 지운 뒤 어떻게 되는지(regen)는 조사로 확인한 것만 적는다.
+
+# ── safe: 지우면 다음 사용 때 자동으로 다시 생기고 사용자 데이터가 없다 ──
+
+- id: go-build-cache
+  name: Go 빌드 캐시
+  group: safe
+  paths: [~/Library/Caches/go-build]
+  action: command
+  command: [go, clean, -cache]
+  requires: go
+  reason: go build·go test가 컴파일 결과를 재사용하려고 쌓는 캐시. 사용자 데이터 없음
+  regen: 다음 빌드 때 다시 채워짐(첫 빌드가 느려짐)
+
+- id: docker-build-cache
+  name: Docker 빌드 캐시
+  group: safe
+  provider: docker-build-cache
+  requires: docker
+  reason: BuildKit 레이어 캐시. 컨테이너·볼륨·이미지는 건드리지 않음
+  regen: 다음 docker build가 캐시 없이 처음부터 빌드됨
+
+- id: npm-cache
+  name: npm 다운로드 캐시
+  group: safe
+  paths: [~/.npm/_cacache]
+  action: contents
+  reason: npm이 받은 패키지 tarball 캐시. 설치된 node_modules와 무관
+  regen: 다음 npm install 때 다시 다운로드
+
+- id: npx-cache
+  name: npx 실행 캐시
+  group: safe
+  paths: [~/.npm/_npx]
+  action: contents
+  reason: npx로 한 번 실행한 패키지의 임시 설치본
+  regen: 다음 npx 실행 때 다시 설치
+
+- id: gradle-caches
+  name: Gradle 캐시
+  group: safe
+  paths: [~/.gradle/caches]
+  action: contents
+  reason: 의존성 jar·빌드 캐시·변환 결과. 프로젝트 소스와 무관
+  regen: 다음 Gradle 빌드 때 다시 다운로드·생성(첫 빌드가 느려짐)
+
+- id: gradle-daemon-old
+  name: Gradle 데몬 기록(7일 이상)
+  group: safe
+  paths: [~/.gradle/daemon]
+  action: remove
+  older_than: 7d
+  reason: 버전별 데몬 로그(*.log)와 레지스트리. 거의 전부 로그
+  regen: 데몬이 다시 뜰 때 새로 생성
+
+- id: uv-cache
+  name: uv 파이썬 패키지 캐시
+  group: safe
+  paths: [~/.cache/uv]
+  action: contents
+  reason: uv가 받은 wheel·소스 캐시. 가상환경은 별도
+  regen: 다음 uv sync·pip install 때 다시 다운로드
+
+- id: pnpm-store
+  name: pnpm 미사용 패키지
+  group: safe
+  paths: [~/Library/pnpm/store]
+  action: command
+  command: [pnpm, store, prune]
+  requires: pnpm
+  estimate: max
+  reason: 어떤 프로젝트도 참조하지 않는 store 패키지만 제거
+  regen: 필요해지면 다음 pnpm install 때 다시 다운로드
+
+- id: chrome-cache
+  name: Chrome 캐시
+  group: safe
+  paths: [~/Library/Caches/Google]
+  action: contents
+  app: Google Chrome
+  reason: 브라우저 HTTP·코드 캐시. 쿠키·로그인·북마크는 Application Support에 있어 무관
+  regen: 페이지를 열 때 다시 채워짐
+
+- id: edge-cache
+  name: Edge 캐시
+  group: safe
+  paths: [~/Library/Caches/Microsoft Edge]
+  action: contents
+  app: Microsoft Edge
+  reason: 브라우저 HTTP·코드 캐시. 쿠키·로그인·북마크는 Application Support에 있어 무관
+  regen: 페이지를 열 때 다시 채워짐
+
+- id: jetbrains-caches
+  name: JetBrains IDE 캐시
+  group: safe
+  paths: ["~/Library/Caches/JetBrains/*"]
+  action: contents
+  app: "{1}"
+  reason: IDE 인덱스·로컬 캐시. 설정·플러그인은 Application Support에 있어 무관
+  regen: 다음 프로젝트 열 때 재인덱싱
+
+- id: electron-app-cache
+  name: 앱 캐시 (Electron)
+  group: safe
+  paths:
+    - "~/Library/Application Support/*/Cache"
+    - "~/Library/Application Support/*/Code Cache"
+    - "~/Library/Application Support/*/GPUCache"
+    - "~/Library/Application Support/*/CachedData"
+  marker: [Code Cache, GPUCache, Local State]
+  action: contents
+  app: "{1}"
+  reason: Electron(Chromium) 앱의 HTTP·코드·GPU 캐시. 로그인·설정은 Local Storage·IndexedDB 등 별도 폴더
+  regen: 앱을 쓰면 다시 채워짐
+
+- id: vscode-vsix-cache
+  name: 확장 설치 파일 캐시
+  group: safe
+  paths: ["~/Library/Application Support/*/CachedExtensionVSIXs"]
+  action: contents
+  app: "{1}"
+  reason: VS Code 계열 에디터가 이미 설치한 확장의 원본 .vsix
+  regen: 확장 업데이트 때 필요하면 다시 받음
+
+- id: homebrew-cache
+  name: Homebrew 다운로드 캐시
+  group: safe
+  paths: [~/Library/Caches/Homebrew]
+  action: contents
+  reason: 설치에 쓴 bottle·소스 다운로드본. 설치된 패키지와 무관
+  regen: 다음 brew install·upgrade 때 필요한 것만 다시 다운로드
+
+- id: user-logs-old
+  name: 앱 로그(7일 이상)
+  group: safe
+  paths: [~/Library/Logs]
+  action: remove
+  older_than: 7d
+  reason: 앱이 남긴 로그. 7일 넘게 쓰이지 않은 항목만
+  regen: 앱이 필요할 때 새로 기록
+
+- id: trash
+  name: 휴지통
+  group: safe
+  paths: [~/.Trash]
+  action: contents
+  reason: 이미 휴지통으로 보낸 파일
+  regen: 되돌릴 수 없음(휴지통 비우기와 같음)
+
+# ── review: 지워도 될 가능성이 높지만 사람이 판단해야 한다 ──
+
+- id: go-mod-cache
+  name: Go 모듈 캐시
+  group: review
+  paths: [~/go/pkg/mod]
+  action: command
+  command: [go, clean, -modcache]
+  requires: go
+  reason: 다운로드한 모듈 소스. 사설 모듈·오프라인 빌드라면 다시 받기 어려울 수 있음
+  regen: 다음 빌드 때 모든 의존 모듈을 다시 다운로드
+
+- id: playwright-browsers
+  name: Playwright 브라우저
+  group: review
+  paths: [~/Library/Caches/ms-playwright, ~/Library/Caches/ms-playwright-mcp]
+  action: contents
+  reason: Playwright가 설치한 테스트용 브라우저. 버전이 프로젝트에 고정돼 있을 수 있음
+  regen: npx playwright install 로 다시 설치해야 함
+
+- id: puppeteer-browsers
+  name: Puppeteer 브라우저
+  group: review
+  paths: [~/.cache/puppeteer]
+  action: contents
+  reason: Puppeteer가 받은 테스트용 Chrome
+  regen: 다음 npm install 또는 npx puppeteer browsers install 로 다시 설치
+
+- id: jetbrains-old-versions
+  name: JetBrains 예전 버전 데이터
+  group: review
+  provider: jetbrains-old-versions
+  reason: 지금 쓰는 최신 버전이 아닌 IDE 버전의 설정·캐시·로그
+  regen: 예전 버전 설정을 다시 가져올 수 없게 됨
+
+- id: jdtls-workspace
+  name: Java 언어 서버 인덱스
+  group: review
+  paths: ["~/Library/Caches/jdtls-*"]
+  action: remove
+  reason: 에디터의 Java LSP(jdtls) 워크스페이스 인덱스
+  regen: 다음 Java 프로젝트 열 때 재인덱싱(시간이 걸림)
+
+- id: docker-unused-images
+  name: Docker 미사용 이미지
+  group: review
+  provider: docker-unused-images
+  requires: docker
+  reason: 어떤 컨테이너도 쓰지 않는 이미지. 볼륨·컨테이너는 건드리지 않음
+  regen: 필요하면 다시 pull·build 해야 함
+
+- id: tmp-old
+  name: 오래된 임시 파일(7일 이상)
+  group: review
+  paths: [/private/tmp]
+  action: remove
+  older_than: 7d
+  reason: 내 소유이고 7일 넘게 아무것도 바뀌지 않은 임시 항목
+  regen: 되돌릴 수 없음. 다른 프로그램이 나중에 다시 찾을 수 있음
+
+- id: electron-service-worker-cache
+  name: 앱 Service Worker 캐시
+  group: review
+  paths: ["~/Library/Application Support/*/Service Worker/CacheStorage"]
+  marker: [Code Cache, GPUCache, Local State]
+  action: contents
+  app: "{1}"
+  reason: 웹앱이 오프라인용으로 저장한 데이터가 들어 있을 수 있음
+  regen: 앱이 온라인일 때 다시 받음. 오프라인 데이터는 사라질 수 있음

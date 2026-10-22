@@ -7,6 +7,7 @@ diskman은 지정한 경로들의 디스크 사용량을 크기순 트리로 보
 
 - `README.md` — 사용법, 빠른 시작
 - `docs/design.md` — 스캔·트리 확장 알고리즘, 설계 원칙 (구조 변경 작업 전 필수)
+- `docs/design-clean.md` — `diskman clean` 규칙 형식·안전장치 (`internal/cleanup` 작업 전 필수)
 
 ## 저장소 성격
 
@@ -20,11 +21,14 @@ diskman은 지정한 경로들의 디스크 사용량을 크기순 트리로 보
 ```
 cmd/main.go          진입점
 internal/diskusage/   디렉토리 크기 계산, 볼륨(df) 조회, 임계치 기반 트리 확장 (도메인)
-internal/output/      human(트리)/json 렌더러
+internal/cleanup/     clean 규칙 로드·후보 수집·안전장치·삭제·기록 (도메인), rules/default.yaml 기본 규칙
+internal/output/      human(트리)/json 렌더러, clean 목록 렌더러
+internal/tui/         clean 체크리스트 화면 (bubbletea)
 internal/cli/         Cobra 커맨드 트리
 ```
 
-의존 방향: `cli → diskusage, output` / `output → diskusage`. 역방향 의존 금지.
+의존 방향: `cli → diskusage, cleanup, output, tui` / `tui → cleanup, output` / `output → diskusage, cleanup` /
+`cleanup → diskusage`. 역방향 의존 금지. `cleanup`은 화면을 모른다.
 
 ## 지켜야 할 규칙
 
@@ -43,6 +47,14 @@ internal/cli/         Cobra 커맨드 트리
 - **`internal/diskusage`의 실제 파일시스템 스캔 로직은 `t.TempDir()`로 테스트한다.** 테스트에서
   파일 크기의 정확한 바이트 수를 기대값으로 쓰지 않는다 — 실제 디스크 사용량은 파일시스템
   블록 크기(예: 4096B)로 반올림되므로, `diskUsage()`로 실측한 값을 기대값으로 삼는다.
+- **`clean`의 삭제 대상은 규칙 목록에만 근거한다.** 처음 보는 디렉토리를 추측으로 safe/review에 넣지
+  않는다. 규칙을 추가할 때는 무엇이 만든 것인지, 지우면 재생성되는지, 사용자 데이터가 섞이는지 조사하고
+  `reason`·`regen`에 적는다. 근거가 약하면 review로 넣거나 넣지 않는다.
+- **삭제 안전장치를 우회하지 않는다.** 모든 삭제는 `checkPath`(허용 루트 `$HOME`·`/private/tmp`, 금지 경로,
+  심볼릭 링크 거부)를 삭제 직전에 다시 통과해야 하고, 삭제 순회는 링크를 따라가지 않으며 마운트 경계를
+  넘지 않는다. Docker 볼륨·Ollama 모델·앱 설정/로그인 데이터는 어떤 규칙에도 넣지 않는다.
+- **`clean` 테스트는 `cleanup.Env`로 홈·tmp를 `t.TempDir()` 아래로 바꿔서 한다.** 실제 홈 경로를 테스트에서
+  건드리지 않는다.
 
 ## 실행·검증
 
