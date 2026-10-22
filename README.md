@@ -10,10 +10,12 @@
 - `df`와 동일한 방식으로 볼륨 전체 용량(총/사용/가용)을 함께 보여준다.
 - sparse file(Docker Desktop VM 이미지 등)도 실제 디스크 사용량 기준으로 정확히 계산한다.
 - `--format json`으로 다른 프로그램이 소비할 수 있는 출력도 지원한다.
+- `diskman clean`: 지워도 되는 캐시·앱 데이터를 "지워도 되는 것 / 확인이 필요한 것"으로 나눠 보여 주고,
+  체크리스트에서 고른 것만 지운다.
 
 ## 기술 스택
 
-Go, `spf13/cobra`, `golang.org/x/sys/unix`
+Go, `spf13/cobra`, `golang.org/x/sys/unix`, `gopkg.in/yaml.v3`, `charmbracelet/bubbletea`
 
 ## 빠른 시작
 
@@ -38,6 +40,32 @@ diskman --format json .              # JSON 출력
 | `-f, --format` | human | 출력 형식: `human` \| `json` |
 | `--no-volume` | false | 볼륨(df) 요약 생략 |
 
+## 디스크 청소 (`diskman clean`)
+
+```bash
+diskman clean                  # 후보 → 체크리스트(↑↓ 이동 · space 선택 · a 그룹 전체 · enter 삭제 · q 취소)
+diskman clean --dry-run        # 목록만, 삭제 없음
+diskman clean --discover       # 규칙에 없는 100MB 이상 캐시 디렉토리 (읽기 전용)
+diskman clean --rules          # 적용 중인 규칙과 출처(builtin/user)
+diskman clean --yes --only go-build-cache,npm-cache   # 비대화형 삭제
+```
+
+| 플래그 | 설명 |
+|---|---|
+| `--dry-run` | 목록만 출력 |
+| `-f, --format` | 목록 형식 `human` \| `json` (삭제하지 않음) |
+| `--only <ids>` | 대상 규칙 ID |
+| `--yes` | 확인 없이 삭제. `--only` 필수 |
+| `--rules` | 병합된 규칙 목록 |
+| `--discover` | 규칙에 없는 큰 캐시 후보 |
+
+- 삭제는 휴지통이 아니라 **영구 삭제**다. 지우기 전에 한 번 더 확인한다.
+- 실행 중인 프로세스가 파일을 열고 있는 항목은 선택할 수 없다.
+- 규칙 추가: 이 맥에서만 쓸 규칙은 `~/.config/diskman/rules.yaml`, 검증된 규칙은
+  `internal/cleanup/rules/default.yaml`(빌드 시 포함). 형식은 [docs/design-clean.md](docs/design-clean.md).
+- 삭제 기록: `~/.local/state/diskman/clean-history.jsonl`.
+
 ## 문서
 
 - [docs/design.md](docs/design.md) — 트리 확장 알고리즘, sparse file 처리, 아키텍처
+- [docs/design-clean.md](docs/design-clean.md) — `clean`의 규칙 형식, 안전장치, 기본 규칙 목록

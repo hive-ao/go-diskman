@@ -1,0 +1,136 @@
+// @author Seok Kyun. Choi.
+// @since 2026-10-23
+
+// Package cleanup finds disk space that is safe (or probably safe) to
+// reclaim, using a rule catalog, and deletes only what the caller selects.
+// The rule format and safety model are described in docs/design-clean.md.
+package cleanup
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Group says how confident a rule is that its targets can be deleted.
+type Group string
+
+const (
+	// GroupSafe targets are regenerated automatically and hold no user data.
+	GroupSafe Group = "safe"
+	// GroupReview targets are probably deletable but need a human decision.
+	GroupReview Group = "review"
+)
+
+// Action says how a rule's targets are deleted.
+type Action string
+
+const (
+	// ActionContents deletes everything inside the target directory but keeps the directory.
+	ActionContents Action = "contents"
+	// ActionRemove deletes the target path itself.
+	ActionRemove Action = "remove"
+	// ActionCommand runs Rule.Command; Paths are used only to measure size.
+	ActionCommand Action = "command"
+)
+
+// Rule is one entry of the rule catalog. YAML keys match docs/design-clean.md.
+type Rule struct {
+	ID        string   `yaml:"id"`
+	Name      string   `yaml:"name"`
+	Group     Group    `yaml:"group"`
+	Paths     []string `yaml:"paths"`
+	Action    Action   `yaml:"action"`
+	Reason    string   `yaml:"reason"`
+	Regen     string   `yaml:"regen"`
+	Command   []string `yaml:"command"`
+	Requires  string   `yaml:"requires"`
+	App       string   `yaml:"app"`
+	OlderThan Duration `yaml:"older_than"`
+	Marker    []string `yaml:"marker"`
+	// Estimate is "max" when a command may reclaim less than the measured size.
+	Estimate string `yaml:"estimate"`
+	Provider string `yaml:"provider"`
+	OS       string `yaml:"os"`
+	Disabled bool   `yaml:"disabled"`
+
+	// Source is "builtin" or "user"; set by the loader.
+	Source string `yaml:"-"`
+}
+
+// Duration is a time.Duration that also accepts a day suffix ("7d") in YAML.
+type Duration time.Duration
+
+// UnmarshalYAML parses values such as "7d", "12h" or "30m".
+func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
+	v, err := parseDuration(node.Value)
+	if err != nil {
+		return err
+	}
+	*d = Duration(v)
+	return nil
+}
+
+func parseDuration(s string) (time.Duration, error) {
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		n, err := strconv.Atoi(days)
+		if err != nil {
+			return 0, fmt.Errorf("잘못된 기간: %q", s)
+		}
+		return time.Duration(n) * 24 * time.Hour, nil
+	}
+	v, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, fmt.Errorf("잘못된 기간: %q", s)
+	}
+	return v, nil
+}
+
+// Env holds the directories cleanup works against. Tests point these at a
+// temp directory so the real home is never touched.
+type Env struct {
+	Home      string
+	TmpDir    string // system temp root, e.g. /private/tmp
+	ConfigDir string // holds the user rule file rules.yaml
+	StateDir  string // holds clean-history.jsonl
+}
+
+// DefaultEnv returns the Env for the current user, honoring
+// XDG_CONFIG_HOME and XDG_STATE_HOME.
+func DefaultEnv() Env {
+	home, _ := os.UserHomeDir()
+	config := os.Getenv("XDG_CONFIG_HOME")
+	if config == "" {
+		config = filepath.Join(home, ".config")
+	}
+	state := os.Getenv("XDG_STATE_HOME")
+	if state == "" {
+		state = filepath.Join(home, ".local", "state")
+	}
+	tmp := "/private/tmp"
+	if _, err := os.Stat(tmp); err != nil {
+		tmp = "/tmp"
+	}
+	return Env{
+		Home:      home,
+		TmpDir:    tmp,
+		ConfigDir: filepath.Join(config, "diskman"),
+		StateDir:  filepath.Join(state, "diskman"),
+	}
+}
+
+// expandHome replaces a leading "~" with env.Home.
+func (env Env) expandHome(p string) string {
+	if p == "~" {
+		return env.Home
+	}
+	if rest, ok := strings.CutPrefix(p, "~/"); ok {
+		return filepath.Join(env.Home, rest)
+	}
+	return p
+}

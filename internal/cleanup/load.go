@@ -1,0 +1,138 @@
+// @author Seok Kyun. Choi.
+// @since 2026-10-23
+package cleanup
+
+import (
+	"bytes"
+	_ "embed"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+
+	"gopkg.in/yaml.v3"
+)
+
+//go:embed rules/default.yaml
+var builtinRules []byte
+
+// LoadRules merges the builtin catalog with the user's rules.yaml in
+// env.ConfigDir. A user rule replaces the builtin rule with the same ID.
+// Disabled rules, rules for another OS and rules whose `requires` tool is
+// not on PATH are dropped.
+//
+// A user file that does not parse, has an unknown key or an invalid rule
+// is rejected as a whole: the builtin catalog is returned together with an
+// error, and callers must not delete anything in that state — a typo could
+// otherwise widen a rule or re-enable a rule the user disabled.
+func LoadRules(env Env) ([]Rule, error) {
+	return loadRules(builtinRules, env, func(name string) bool {
+		_, err := exec.LookPath(name)
+		return err == nil
+	})
+}
+
+func loadRules(builtin []byte, env Env, hasTool func(string) bool) ([]Rule, error) {
+	base, err := decodeRules(builtin)
+	if err != nil {
+		// The builtin catalog is covered by tests; reaching this is a build defect.
+		panic(fmt.Sprintf("builtin rules: %v", err))
+	}
+
+	var userErr error
+	var user []Rule
+	userPath := filepath.Join(env.ConfigDir, "rules.yaml")
+	if data, err := os.ReadFile(userPath); err == nil {
+		if user, err = decodeRules(data); err != nil {
+			userErr = fmt.Errorf("사용자 규칙 파일 오류: %s: %w", userPath, err)
+			user = nil
+		}
+	} else if !os.IsNotExist(err) {
+		userErr = fmt.Errorf("사용자 규칙 파일을 열 수 없음: %s: %w", userPath, err)
+	}
+
+	var order []string
+	merged := map[string]Rule{}
+	add := func(rules []Rule, source string) {
+		for _, r := range rules {
+			r.Source = source
+			if _, seen := merged[r.ID]; !seen {
+				order = append(order, r.ID)
+			}
+			merged[r.ID] = r
+		}
+	}
+	add(base, "builtin")
+	add(user, "user")
+
+	var out []Rule
+	for _, id := range order {
+		r := merged[id]
+		if r.Disabled {
+			continue
+		}
+		goos := r.OS
+		if goos == "" {
+			goos = "darwin"
+		}
+		if goos != runtime.GOOS {
+			continue
+		}
+		if r.Requires != "" && !hasTool(r.Requires) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, userErr
+}
+
+// decodeRules parses a rule list strictly (unknown keys are errors) and
+// validates every rule that is not just a `disabled: true` override.
+func decodeRules(data []byte) ([]Rule, error) {
+	var rules []Rule
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&rules); err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	for _, r := range rules {
+		if err := validateRule(r); err != nil {
+			return nil, fmt.Errorf("규칙 %q: %w", r.ID, err)
+		}
+	}
+	return rules, nil
+}
+
+func validateRule(r Rule) error {
+	if r.ID == "" {
+		return errors.New("id가 없음")
+	}
+	if r.Disabled {
+		return nil
+	}
+	if r.Group != GroupSafe && r.Group != GroupReview {
+		return fmt.Errorf("group은 safe|review: %q", r.Group)
+	}
+	if r.Reason == "" {
+		return errors.New("reason이 없음")
+	}
+	if r.Provider != "" {
+		return nil
+	}
+	switch r.Action {
+	case ActionContents, ActionRemove:
+	case ActionCommand:
+		if len(r.Command) == 0 {
+			return errors.New("action: command에는 command가 필요함")
+		}
+	default:
+		return fmt.Errorf("action은 contents|remove|command: %q", r.Action)
+	}
+	if len(r.Paths) == 0 {
+		return errors.New("paths가 없음")
+	}
+	return nil
+}

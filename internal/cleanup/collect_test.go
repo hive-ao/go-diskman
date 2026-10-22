@@ -1,0 +1,161 @@
+// @author Seok Kyun. Choi.
+// @since 2026-10-23
+package cleanup
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// mkfile creates path (and parents) with size bytes.
+func mkfile(t *testing.T, path string, size int) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, make([]byte, size), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func touchTree(t *testing.T, root string, at time.Time) {
+	t.Helper()
+	err := filepath.Walk(root, func(p string, _ os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		return os.Chtimes(p, at, at)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func itemByPath(items []Item, path string) *Item {
+	for i := range items {
+		for _, p := range items[i].Paths {
+			if p == path {
+				return &items[i]
+			}
+		}
+	}
+	return nil
+}
+
+func TestCollectGlobAndCapture(t *testing.T) {
+	env := testEnv(t)
+	support := filepath.Join(env.Home, "Library", "Application Support")
+	mkfile(t, filepath.Join(support, "Notion", "Cache", "a"), 4096)
+	mkfile(t, filepath.Join(support, "Code", "Cache", "b"), 4096)
+	rules := []Rule{{ID: "electron", Group: GroupSafe, Action: ActionContents, App: "{1}",
+		Paths: []string{"~/Library/Application Support/*/Cache"}}}
+
+	items, _ := Collect(rules, env, nil)
+
+	notion := itemByPath(items, filepath.Join(support, "Notion", "Cache"))
+	if notion == nil || notion.App != "Notion" || notion.Size == 0 {
+		t.Fatalf("Notion item = %+v, want App Notion with size", notion)
+	}
+	if itemByPath(items, filepath.Join(support, "Code", "Cache")) == nil {
+		t.Error("Code/Cache must be a separate item")
+	}
+}
+
+func TestCollectMarkerRequired(t *testing.T) {
+	env := testEnv(t)
+	support := filepath.Join(env.Home, "Library", "Application Support")
+	mkfile(t, filepath.Join(support, "Electron", "Cache", "a"), 4096)
+	mkfile(t, filepath.Join(support, "Electron", "Code Cache", "b"), 4096)
+	mkfile(t, filepath.Join(support, "Other", "Cache", "c"), 4096)
+	rules := []Rule{{ID: "electron", Group: GroupSafe, Action: ActionContents, Marker: []string{"Code Cache"},
+		Paths: []string{"~/Library/Application Support/*/Cache"}}}
+
+	items, _ := Collect(rules, env, nil)
+
+	if itemByPath(items, filepath.Join(support, "Electron", "Cache")) == nil {
+		t.Error("app root with the marker must match")
+	}
+	if itemByPath(items, filepath.Join(support, "Other", "Cache")) != nil {
+		t.Error("app root without the marker must not match")
+	}
+}
+
+func TestCollectOlderThanUsesNewestMtime(t *testing.T) {
+	env := testEnv(t)
+	old := time.Now().Add(-30 * 24 * time.Hour)
+	mkfile(t, filepath.Join(env.TmpDir, "stale", "f"), 4096)
+	mkfile(t, filepath.Join(env.TmpDir, "active", "deep", "f"), 4096)
+	touchTree(t, env.TmpDir, old)
+	recent := time.Now()
+	if err := os.Chtimes(filepath.Join(env.TmpDir, "active", "deep", "f"), recent, recent); err != nil {
+		t.Fatal(err)
+	}
+	rules := []Rule{{ID: "tmp-old", Group: GroupReview, Action: ActionRemove,
+		OlderThan: Duration(7 * 24 * time.Hour), Paths: []string{env.TmpDir}}}
+
+	items, _ := Collect(rules, env, nil)
+
+	if len(items) != 1 {
+		t.Fatalf("items = %+v, want 1 grouped item", items)
+	}
+	if got := items[0].Paths; len(got) != 1 || got[0] != filepath.Join(env.TmpDir, "stale") {
+		t.Errorf("Paths = %v, want only stale (active has a recent deep file)", got)
+	}
+}
+
+func TestCollectDedupesNestedItems(t *testing.T) {
+	env := testEnv(t)
+	mkfile(t, filepath.Join(env.Home, ".cache", "uv", "x"), 4096)
+	mkfile(t, filepath.Join(env.Home, ".cache", "other"), 4096)
+	rules := []Rule{
+		{ID: "uv", Group: GroupSafe, Action: ActionContents, Paths: []string{"~/.cache/uv"}},
+		{ID: "all-cache", Group: GroupReview, Action: ActionContents, Paths: []string{"~/.cache"}},
+	}
+
+	items, _ := Collect(rules, env, nil)
+
+	if len(items) != 1 || items[0].Rule.ID != "all-cache" {
+		t.Errorf("items = %+v, want only the outer all-cache item", items)
+	}
+}
+
+func TestCollectRejectsForbiddenAndOutsideRoots(t *testing.T) {
+	env := testEnv(t)
+	mkfile(t, filepath.Join(env.Home, "Library", "Caches", "x"), 4096)
+	outside := filepath.Join(filepath.Dir(env.Home), "outside")
+	mkfile(t, filepath.Join(outside, "y"), 4096)
+	if err := os.Symlink(outside, filepath.Join(env.Home, "link")); err != nil {
+		t.Fatal(err)
+	}
+	rules := []Rule{
+		{ID: "caches-root", Group: GroupSafe, Action: ActionContents, Paths: []string{"~/Library/Caches"}},
+		{ID: "via-link", Group: GroupSafe, Action: ActionContents, Paths: []string{"~/link"}},
+		{ID: "abs-outside", Group: GroupSafe, Action: ActionContents, Paths: []string{outside}},
+	}
+
+	items, skipped := Collect(rules, env, nil)
+
+	if len(items) != 0 {
+		t.Errorf("items = %+v, want none", items)
+	}
+	if len(skipped) != 3 {
+		t.Errorf("skipped = %v, want 3 reasons", skipped)
+	}
+}
+
+func TestCollectMergesSameAppPaths(t *testing.T) {
+	env := testEnv(t)
+	support := filepath.Join(env.Home, "Library", "Application Support")
+	mkfile(t, filepath.Join(support, "Windsurf", "Cache", "a"), 4096)
+	mkfile(t, filepath.Join(support, "Windsurf", "GPUCache", "b"), 4096)
+	rules := []Rule{{ID: "electron", Group: GroupSafe, Action: ActionContents, App: "{1}",
+		Paths: []string{"~/Library/Application Support/*/Cache", "~/Library/Application Support/*/GPUCache"}}}
+
+	items, _ := Collect(rules, env, nil)
+
+	if len(items) != 1 || len(items[0].Paths) != 2 || items[0].App != "Windsurf" {
+		t.Errorf("items = %+v, want one Windsurf item with both cache dirs", items)
+	}
+}
