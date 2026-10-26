@@ -33,14 +33,23 @@ type Stats struct {
 // process accounts for (macOS phys_footprint, which does not count shared
 // memory twice); it is nil when the process is not readable by this user.
 type Process struct {
-	PID       int       `json:"pid"`
-	PPID      int       `json:"ppid"`
-	UID       uint32    `json:"uid"`
-	Name      string    `json:"name"`
-	Path      string    `json:"path,omitempty"`
+	PID  int    `json:"pid"`
+	PPID int    `json:"ppid"`
+	UID  uint32 `json:"uid"`
+	Name string `json:"name"`
+	Path string `json:"path,omitempty"`
+	// Cwd is the working directory, which tells apart sessions of the same
+	// program. Empty when it cannot be read (other users' processes).
+	Cwd       string    `json:"cwd,omitempty"`
 	Footprint *uint64   `json:"footprint"`
 	StartTime time.Time `json:"start_time"`
-	Zombie    bool      `json:"-"`
+	// CPUSeconds is the CPU time (user + system) the process has used since
+	// it started; nil when unreadable.
+	CPUSeconds *float64 `json:"cpu_seconds,omitempty"`
+	// CPUDeltaSeconds is the CPU time used during a sampling interval; set
+	// only by Sample. Near zero means the process was idle meanwhile.
+	CPUDeltaSeconds *float64 `json:"cpu_delta_seconds,omitempty"`
+	Zombie          bool     `json:"-"`
 }
 
 // InvalidError is a request that can never work, as opposed to a target that
@@ -68,10 +77,12 @@ type System interface {
 type App struct {
 	Name string `json:"name"`
 	// Footprint sums the readable processes.
-	Footprint  uint64    `json:"footprint"`
-	Count      int       `json:"count"`
-	Unreadable int       `json:"unreadable"`
-	Processes  []Process `json:"processes,omitempty"`
+	Footprint  uint64 `json:"footprint"`
+	Count      int    `json:"count"`
+	Unreadable int    `json:"unreadable"`
+	// CPUDeltaSeconds sums the processes' sampled CPU time; nil when not sampled.
+	CPUDeltaSeconds *float64  `json:"cpu_delta_seconds,omitempty"`
+	Processes       []Process `json:"processes,omitempty"`
 }
 
 // AppName names the app a process belongs to: the outermost .app bundle in
@@ -104,6 +115,13 @@ func GroupApps(procs []Process) []App {
 			a.Unreadable++
 		} else {
 			a.Footprint += *p.Footprint
+		}
+		if p.CPUDeltaSeconds != nil {
+			sum := *p.CPUDeltaSeconds
+			if a.CPUDeltaSeconds != nil {
+				sum += *a.CPUDeltaSeconds
+			}
+			a.CPUDeltaSeconds = &sum
 		}
 		a.Processes = append(a.Processes, p)
 	}

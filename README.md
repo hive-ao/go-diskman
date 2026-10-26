@@ -69,12 +69,14 @@ diskman clean --yes --only go-build-cache,npm-cache   # 비대화형 삭제
 
 ```bash
 diskman mem                          # 시스템 메모리 + 앱별 점유(큰 순)
-diskman mem --top 20 --pids          # 앱 수, 앱 안의 PID까지
+diskman mem --top 20 --pids          # 앱 수, 앱 안의 PID와 작업 디렉토리까지
+diskman mem --sample 5               # 5초간 CPU 사용량 — 유휴(메모리만 잡고 있는) 프로세스 추정
 diskman mem kill --app "Google Chrome" --dry-run   # 종료 대상만 확인
 diskman mem kill 41993 8130          # PID 종료 (확인 후)
 ```
 
 - 점유는 Activity Monitor의 "메모리" 열과 같은 계열(`phys_footprint`)이라 공유 메모리를 중복 집계하지 않는다. `ps`의 RSS와 다르다.
+- 점유가 "쓰는 중"인지는 OS가 알려 주지 않는다. `--sample`의 CPU 증가량이 0에 가까우면 유휴로 표시하는 것은 추정이다.
 - 앱은 `.app` 번들 이름으로, 번들이 없으면 `argv[0]` 이름으로 묶는다.
 - `mem kill`: SIGTERM 후 5초 안에 끝나지 않으면 SIGKILL. `--app`은 앱 이름 완전 일치(대소문자 무시). 같은 사용자의 프로세스만
   종료할 수 있고 root(sudo)로는 실행을 거부한다. 종료는 `~/.local/state/diskman/mem-history.jsonl`에 남는다.
@@ -97,6 +99,15 @@ diskman --agent clean --yes --only trash   # 거부(종료 코드 4) + human_com
 - 에이전트 모드에서는 **삭제하지 않는다.** 삭제는 `human_command`를 Claude Code 밖의 일반 터미널에서 사람이 실행한다.
 - `--agent`가 없어도 환경 변수 `DISKMAN_AGENT`·`CLAUDECODE`가 설정돼 있으면 에이전트 모드다. 삭제는 stdin이 터미널일 때만 한다.
 - 설정: `~/.config/diskman/config.yaml`의 `agent.detect_env`·`agent.delete_requires_tty`. 설계는 [docs/design-agent.md](docs/design-agent.md).
+
+### Skill 설치
+
+AI(Claude Code)가 쓰는 방법은 [skills/diskman/SKILL.md](skills/diskman/SKILL.md)에 있다. 저장소에 있는 것만으로는 활성화되지 않으니
+개인 스킬 디렉터리에 링크한다(원본은 저장소, 복사하지 않는다).
+
+```bash
+ln -s "$(pwd)/skills/diskman" ~/.claude/skills/diskman
+```
 
 ## 문서
 

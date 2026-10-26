@@ -8,6 +8,7 @@ package memusage
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -35,6 +36,10 @@ func TestDarwinSeesItselfAndItsParent(t *testing.T) {
 	self, err := sys.Process(os.Getpid())
 	if err != nil || self.Footprint == nil || *self.Footprint == 0 || self.Path == "" || self.StartTime.IsZero() {
 		t.Fatalf("self = %+v err %v", self, err)
+	}
+	wd, _ := os.Getwd()
+	if want, _ := filepath.EvalSymlinks(wd); self.Cwd != want && self.Cwd != wd {
+		t.Errorf("cwd = %q, want %q", self.Cwd, want)
 	}
 	if !Ancestors(procs, os.Getpid())[os.Getppid()] {
 		t.Error("parent must be an ancestor")

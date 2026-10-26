@@ -25,8 +25,12 @@ const killWait = 5 * time.Second
 type memOptions struct {
 	top    int
 	pids   bool
+	sample int
 	format string
 }
+
+// maxSampleSeconds bounds --sample so a typo does not hang the command.
+const maxSampleSeconds = 60
 
 type killOptions struct {
 	app    string
@@ -48,6 +52,7 @@ func newMemCmd(st *state) *cobra.Command {
 	}
 	cmd.Flags().IntVarP(&opts.top, "top", "n", 10, "표시할 앱 수 (0 = 전부)")
 	cmd.Flags().BoolVar(&opts.pids, "pids", false, "앱 안의 프로세스(PID)까지 펼침")
+	cmd.Flags().IntVar(&opts.sample, "sample", 0, "N초 간격으로 두 번 읽어 그동안의 CPU 사용량을 함께 표시 (유휴 여부 추정, 0 = 끔)")
 	cmd.Flags().StringVarP(&opts.format, "format", "f", "human", "출력 형식: human|json")
 	cmd.AddCommand(newKillCmd(st))
 	return cmd
@@ -85,6 +90,13 @@ func runMem(cmd *cobra.Command, opts memOptions, st *state) error {
 		return err
 	}
 
+	if opts.sample < 0 || opts.sample > maxSampleSeconds {
+		return cliutil.Usage(fmt.Errorf("--sample은 0~%d초여야 합니다", maxSampleSeconds))
+	}
+	if opts.sample > 0 {
+		procs = memusage.Sample(sys, procs, time.Duration(opts.sample)*time.Second, time.Sleep)
+	}
+
 	apps := memusage.GroupApps(procs)
 	if opts.top > 0 && len(apps) > opts.top {
 		apps = apps[:opts.top]
@@ -94,7 +106,7 @@ func runMem(cmd *cobra.Command, opts memOptions, st *state) error {
 			apps[i].Processes = nil
 		}
 	}
-	data := output.MemData{Stats: stats, Apps: apps}
+	data := output.MemData{Stats: stats, Apps: apps, SampleSeconds: opts.sample}
 	if st.agent {
 		return cliutil.WriteOK(cmd.OutOrStdout(), data, st.warnings)
 	}

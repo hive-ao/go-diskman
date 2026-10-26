@@ -6,4 +6,4 @@
 
 ## AI 에이전트·메모리
 
-- [ ] AI 에이전트 모드(`--agent`) + 메모리(`mem`) + Skill ([20261026-agent-mem.md](20261026-agent-mem.md)) — 설계: [design-agent.md](../design-agent.md), [design-mem.md](../design-mem.md)
+- [x] AI 에이전트 모드(`--agent`) + 메모리(`mem`) + Skill ([20261026-agent-mem.md](20261026-agent-mem.md)) — 설계: [design-agent.md](../design-agent.md), [design-mem.md](../design-mem.md)

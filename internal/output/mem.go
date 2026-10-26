@@ -15,6 +15,23 @@ import (
 type MemData struct {
 	Stats memusage.Stats `json:"stats"`
 	Apps  []memusage.App `json:"apps"`
+	// SampleSeconds is the sampling interval; 0 when the CPU columns are absent.
+	SampleSeconds int `json:"sample_seconds,omitempty"`
+}
+
+// idleCPUPerSecond is the CPU share (of one core) below which a sampled
+// process is shown as idle.
+const idleCPUPerSecond = 0.01
+
+func cpuColumn(delta *float64, seconds int) string {
+	if delta == nil || seconds == 0 {
+		return ""
+	}
+	label := fmt.Sprintf("%.2fs", *delta)
+	if *delta/float64(seconds) < idleCPUPerSecond {
+		label += " 유휴"
+	}
+	return label
 }
 
 func size(n uint64) string { return FormatSize(int64(n)) }
@@ -36,18 +53,30 @@ func WriteMem(w io.Writer, format Format, d MemData) error {
 	s := d.Stats
 	fmt.Fprintf(w, "메모리 %s   사용 %s · 파일 캐시 %s · 여유 %s   (압축기 %s · 스왑 %s)  ※ 근사치\n\n",
 		size(s.Total), size(s.Used), size(s.Cached), size(s.Free), size(s.Compressed), size(s.SwapUsed))
-	fmt.Fprintf(w, " %-34s %10s  %s\n", "앱", "점유", "프로세스")
+	header := fmt.Sprintf(" %-34s %10s  %s", "앱", "점유", "프로세스")
+	if d.SampleSeconds > 0 {
+		header += fmt.Sprintf("   CPU(%d초간)", d.SampleSeconds)
+	}
+	fmt.Fprintln(w, header)
 	for _, a := range d.Apps {
 		count := fmt.Sprint(a.Count)
 		if a.Unreadable > 0 {
 			count += fmt.Sprintf(" (읽을 수 없음 %d)", a.Unreadable)
 		}
-		fmt.Fprintf(w, " %-34s %10s  %s\n", clip(a.Name, 34), size(a.Footprint), count)
+		fmt.Fprintf(w, " %-34s %10s  %-14s %s\n", clip(a.Name, 34), size(a.Footprint), count, cpuColumn(a.CPUDeltaSeconds, d.SampleSeconds))
 		for _, p := range a.Processes {
-			fmt.Fprintf(w, "   %7d %10s  %s\n", p.PID, footprint(p), clip(p.Name, 40))
+			fmt.Fprintf(w, "   %7d %10s  %s   %s\n", p.PID, footprint(p), processLabel(p), cpuColumn(p.CPUDeltaSeconds, d.SampleSeconds))
 		}
 	}
 	return nil
+}
+
+// processLabel is the process name plus its working directory when known.
+func processLabel(p memusage.Process) string {
+	if p.Cwd == "" {
+		return clip(p.Name, 40)
+	}
+	return clip(p.Name, 40) + "  " + p.Cwd
 }
 
 func footprint(p memusage.Process) string {
@@ -70,6 +99,9 @@ func WriteKillTargets(w io.Writer, targets []memusage.Process, ancestors map[int
 	var total uint64
 	for _, p := range targets {
 		line := fmt.Sprintf("  %7d %10s  %s", p.PID, footprint(p), memusage.AppName(p))
+		if p.Cwd != "" {
+			line += "  " + p.Cwd
+		}
 		if p.Footprint != nil {
 			total += *p.Footprint
 		}

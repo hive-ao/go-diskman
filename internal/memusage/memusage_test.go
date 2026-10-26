@@ -217,3 +217,44 @@ func TestKillMarksCallerAncestor(t *testing.T) {
 		t.Errorf("got %+v", got[0])
 	}
 }
+
+func TestSample(t *testing.T) {
+	cpu := func(n float64) *float64 { return &n }
+	first := []Process{
+		{PID: 1000, Name: "idle", StartTime: started, CPUSeconds: cpu(10)},
+		{PID: 1001, Name: "busy", StartTime: started, CPUSeconds: cpu(10)},
+		{PID: 1002, Name: "exited", StartTime: started, CPUSeconds: cpu(10)},
+		{PID: 1003, Name: "reused", StartTime: started, CPUSeconds: cpu(10)},
+		{PID: 1004, Name: "unreadable", StartTime: started},
+	}
+	sys := &fakeSystem{procs: map[int]Process{
+		1000: {PID: 1000, StartTime: started, CPUSeconds: cpu(10.01)},
+		1001: {PID: 1001, StartTime: started, CPUSeconds: cpu(12.5)},
+		1003: {PID: 1003, StartTime: started.Add(time.Hour), CPUSeconds: cpu(99)},
+		1004: {PID: 1004, StartTime: started, CPUSeconds: cpu(5)},
+	}}
+	var slept time.Duration
+	got := Sample(sys, first, 5*time.Second, func(d time.Duration) { slept = d })
+	if slept != 5*time.Second {
+		t.Errorf("slept %v", slept)
+	}
+	for _, c := range []struct {
+		i    int
+		want *float64
+	}{{0, cpu(0.01)}, {1, cpu(2.5)}, {2, nil}, {3, nil}, {4, nil}} {
+		g := got[c.i].CPUDeltaSeconds
+		switch {
+		case c.want == nil && g != nil:
+			t.Errorf("%s: want no delta, got %v", got[c.i].Name, *g)
+		case c.want != nil && (g == nil || *g < *c.want-1e-9 || *g > *c.want+1e-9):
+			t.Errorf("%s: delta %v, want %v", got[c.i].Name, g, *c.want)
+		}
+	}
+	if first[0].CPUDeltaSeconds != nil {
+		t.Error("input must not be modified")
+	}
+	apps := GroupApps(got)
+	if len(apps) != 5 {
+		t.Fatalf("apps = %d", len(apps))
+	}
+}
