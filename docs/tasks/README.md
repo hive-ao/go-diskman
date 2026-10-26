@@ -1,0 +1,9 @@
+# 작업 목록
+
+## 디스크 청소
+
+- [ ] diskman clean 구현 ([20261023-clean.md](20261023-clean.md)) — 완료 21 · 남음 9, 「남은 일」 참고
+
+## AI 에이전트·메모리
+
+- [ ] AI 에이전트 모드(`--agent`) + 메모리(`mem`) + Skill ([20261026-agent-mem.md](20261026-agent-mem.md)) — 설계: [design-agent.md](../design-agent.md), [design-mem.md](../design-mem.md)
