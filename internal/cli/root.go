@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 
 	"github.com/spf13/cobra"
+	"github.com/syakuis/go-diskman/internal/cli/cliutil"
 	"github.com/syakuis/go-diskman/internal/diskusage"
 	"github.com/syakuis/go-diskman/internal/output"
 )
@@ -27,7 +28,14 @@ type rootOptions struct {
 
 // NewRootCmd builds diskman's command tree.
 func NewRootCmd() *cobra.Command {
+	cmd, _ := newRoot()
+	return cmd
+}
+
+func newRoot() (*cobra.Command, *state) {
 	var opts rootOptions
+	var agent bool
+	st := &state{}
 
 	cmd := &cobra.Command{
 		Use:   "diskman [paths...]",
@@ -37,10 +45,15 @@ func NewRootCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Args:          cobra.ArbitraryArgs,
+		PersistentPreRun: func(*cobra.Command, []string) {
+			st.resolve(agent)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return run(cmd, args, opts)
+			return run(cmd, args, opts, st)
 		},
 	}
+	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return cliutil.Usage(err) })
+	cmd.PersistentFlags().BoolVar(&agent, "agent", false, "AI 호출용: 항상 JSON 봉투로 출력하고 프롬프트·TUI·삭제를 하지 않음")
 
 	cmd.Flags().IntVarP(&opts.depth, "depth", "d", 4, "최대 탐색 깊이")
 	cmd.Flags().Float64VarP(&opts.threshold, "threshold", "t", 0.05, "부모 대비 이 비율(0~1) 이상인 항목만 펼침")
@@ -49,20 +62,30 @@ func NewRootCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&opts.format, "format", "f", "human", "출력 형식: human|json")
 	cmd.Flags().BoolVar(&opts.noVolume, "no-volume", false, "전체 볼륨(df) 요약 생략")
 
-	cmd.AddCommand(newCleanCmd())
-	return cmd
+	cmd.AddCommand(newCleanCmd(st))
+	return cmd, st
 }
 
-// Execute runs the root command and returns a process exit code.
+// Execute runs the root command and returns a process exit code. In agent
+// mode a failure is a JSON envelope on stdout instead of a line on stderr.
 func Execute() int {
-	if err := NewRootCmd().Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, "오류:", err)
-		return 1
+	cmd, st := newRoot()
+	err := cmd.Execute()
+	if err == nil {
+		return cliutil.ExitOK
 	}
-	return 0
+	if !st.resolved {
+		st.resolve(hasAgentFlag(os.Args[1:]))
+	}
+	if st.agent {
+		_ = cliutil.WriteError(os.Stdout, err, st.warnings)
+	} else {
+		fmt.Fprintln(os.Stderr, "오류:", err)
+	}
+	return cliutil.ExitCode(err)
 }
 
-func run(cmd *cobra.Command, args []string, opts rootOptions) error {
+func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 	if len(args) == 0 {
 		args = []string{"."}
 	}
@@ -101,8 +124,9 @@ func run(cmd *cobra.Command, args []string, opts rootOptions) error {
 		volumeList = append(volumeList, v)
 	}
 
-	return output.Write(cmd.OutOrStdout(), output.Format(opts.format), output.Result{
-		Volumes: volumeList,
-		Trees:   trees,
-	})
+	result := output.Result{Volumes: volumeList, Trees: trees}
+	if st.agent {
+		return cliutil.WriteOK(cmd.OutOrStdout(), result, st.warnings)
+	}
+	return output.Write(cmd.OutOrStdout(), output.Format(opts.format), result)
 }

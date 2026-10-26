@@ -69,7 +69,7 @@ diskman은 사람이 터미널에서 쓰는 도구로 출발했다. 이제 AI(Cl
 | 3 | 일부만 성공(`partial`, 예: PID 3개 중 1개가 권한 거부) |
 | 4 | 에이전트 모드에서 거부(`refused`) |
 
-종료 코드와 `error.code`는 항상 일치한다.
+종료 코드와 `error.code`는 항상 일치한다. 에이전트 모드가 아니어도 같은 코드를 쓴다(잘못된 플래그는 1이 아니라 2).
 
 ## 명령별 `--agent` 동작
 
@@ -85,7 +85,7 @@ diskman은 사람이 터미널에서 쓰는 도구로 출발했다. 이제 AI(Cl
 
 - `--agent clean`(삭제 플래그 없음) → 종료 코드 0, `data`에 후보 목록과 `human_command`.
 - `--agent clean --yes`(+`--only …`) → 종료 코드 4, `error.code: refused`. 후보 목록은 싣지 않는다.
-  `error.human_command`는 AI가 요청한 `--only` ID 중 사용 중이 아닌 것을 그대로 담은 `diskman clean --yes --only <ids>`다
+  `error.human_command`는 AI가 요청한 `--only` ID를 그대로 담은 `diskman clean --yes --only <ids>`다(사용 중 항목은 사람이 실행할 때 도구가 건너뛴다)
   (`--agent` 없이). 요청에 `--only`가 없었거나 stale 등 `--yes`로 안내할 수 없는 항목이면 `diskman clean`(체크리스트).
 - 삭제 외 플래그(`--rules`·`--discover`·`--dry-run`)는 평소대로 동작한다.
 
@@ -147,12 +147,13 @@ AI가 한 일을 사람이 사후에 알 수 있어야 한다. `clean-history.js
 ## 구조
 
 ```text
-internal/agent/      응답 봉투, 종료 코드, 에러 코드 (cli와 output이 공유하는 계약)
+internal/cli/cliutil/ 응답 봉투, 종료 코드, 에러 코드 (go-cli.md 관례: cliutil에 공유 헬퍼)
+internal/config/      config.yaml의 agent 절 로드(엄격 검증, 오류 시 안전한 기본값)
 internal/cli/        --agent 영속 플래그, 서브커맨드별 분기, 거부 처리
 skills/diskman/      SKILL.md
 ```
 
-의존 방향은 기존 규칙을 따른다(`cli → …`, 역방향 금지). `internal/agent`는 도메인 패키지를 import하지 않는다.
+의존 방향은 기존 규칙을 따른다(`cli → cliutil, config`, 역방향 금지). `cliutil`·`config`는 도메인 패키지를 import하지 않는다.
 
 ## 결정한 것 (내 결정 — 사용자 확인 전)
 
@@ -163,5 +164,4 @@ skills/diskman/      SKILL.md
 ## 빌더에게 맡기는 것
 
 - 봉투·`data` 스키마의 세부 필드 이름과 기존 `--format json` 출력과의 매핑.
-- `internal/agent` 패키지가 필요한지(작으면 `output`에 둬도 된다). 의존 방향만 지킨다.
 - `human_command`의 인용·이스케이프(경로·ID에 공백이 있는 경우).

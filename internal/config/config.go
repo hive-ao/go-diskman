@@ -1,0 +1,101 @@
+// @author Seok Kyun. Choi.
+// @since 2026-10-26
+
+// Package config loads diskman's behaviour settings from config.yaml.
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"gopkg.in/yaml.v3"
+)
+
+// FileName is the settings file inside the diskman config directory.
+const FileName = "config.yaml"
+
+// Agent is the boundary between what an AI caller may do and what only a
+// person at a terminal may do.
+//
+//	agent:
+//	  detect_env: [DISKMAN_AGENT, CLAUDECODE]  # any of these set → agent mode
+//	  delete_requires_tty: true                # delete only with a terminal on stdin
+type Agent struct {
+	// DetectEnv lists environment variables that switch agent mode on when
+	// any of them is non-empty, even without --agent.
+	DetectEnv []string `yaml:"detect_env"`
+	// DeleteRequiresTTY refuses deletion unless stdin is a terminal. Set it
+	// to false to let scripts delete with --yes.
+	DeleteRequiresTTY bool `yaml:"delete_requires_tty"`
+}
+
+// DefaultAgent is the safest setting: both guards on. It is also what
+// LoadAgent returns when the file cannot be read.
+func DefaultAgent() Agent {
+	return Agent{
+		DetectEnv:         []string{"DISKMAN_AGENT", "CLAUDECODE"},
+		DeleteRequiresTTY: true,
+	}
+}
+
+// Detected reports whether any detect_env variable is set to a non-empty
+// value. getenv is os.Getenv outside tests.
+func (a Agent) Detected(getenv func(string) string) bool {
+	for _, name := range a.DetectEnv {
+		if getenv(name) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// LoadAgent reads the agent section of dir/config.yaml. A missing file or
+// section yields DefaultAgent. Keys inside the section are validated
+// strictly: on any error the file is ignored entirely and DefaultAgent is
+// returned together with the error, so a typo can never loosen the guards.
+// Other top-level sections belong to other features and are not checked here.
+func LoadAgent(dir string) (Agent, error) {
+	path := filepath.Join(dir, FileName)
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return DefaultAgent(), nil
+	}
+	if err != nil {
+		return DefaultAgent(), fmt.Errorf("%s을 읽을 수 없습니다: %w", path, err)
+	}
+
+	var top map[string]yaml.Node
+	if err := yaml.Unmarshal(data, &top); err != nil {
+		return DefaultAgent(), fmt.Errorf("%s 형식 오류: %w", path, err)
+	}
+	node, ok := top["agent"]
+	if !ok {
+		return DefaultAgent(), nil
+	}
+
+	section, err := yaml.Marshal(&node)
+	if err != nil {
+		return DefaultAgent(), fmt.Errorf("%s의 agent 절 오류: %w", path, err)
+	}
+	raw := struct {
+		DetectEnv         *[]string `yaml:"detect_env"`
+		DeleteRequiresTTY *bool     `yaml:"delete_requires_tty"`
+	}{}
+	dec := yaml.NewDecoder(bytes.NewReader(section))
+	dec.KnownFields(true)
+	if err := dec.Decode(&raw); err != nil {
+		return DefaultAgent(), fmt.Errorf("%s의 agent 절 오류: %w", path, err)
+	}
+
+	out := DefaultAgent()
+	if raw.DetectEnv != nil {
+		out.DetectEnv = *raw.DetectEnv
+	}
+	if raw.DeleteRequiresTTY != nil {
+		out.DeleteRequiresTTY = *raw.DeleteRequiresTTY
+	}
+	return out, nil
+}

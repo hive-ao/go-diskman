@@ -8,6 +8,8 @@ diskman은 지정한 경로들의 디스크 사용량을 크기순 트리로 보
 - `README.md` — 사용법, 빠른 시작
 - `docs/design.md` — 스캔·트리 확장 알고리즘, 설계 원칙 (구조 변경 작업 전 필수)
 - `docs/design-clean.md` — `diskman clean` 규칙 형식·안전장치 (`internal/cleanup` 작업 전 필수)
+- `docs/design-agent.md` — `--agent` 규약·삭제 차단 (`internal/cli`, `internal/config` 작업 전 필수)
+- `docs/design-mem.md` — `diskman mem` (`internal/memusage` 작업 전 필수, 구현 전)
 
 ## 저장소 성격
 
@@ -24,10 +26,11 @@ internal/diskusage/   디렉토리 크기 계산, 볼륨(df) 조회, 임계치 �
 internal/cleanup/     clean 규칙 로드·후보 수집·안전장치·삭제·기록 (도메인), rules/default.yaml 기본 규칙
 internal/output/      human(트리)/json 렌더러, clean 목록 렌더러
 internal/tui/         clean 체크리스트 화면 (bubbletea)
-internal/cli/         Cobra 커맨드 트리
+internal/cli/         Cobra 커맨드 트리, cliutil/ 에이전트 응답 봉투·종료 코드
+internal/config/      config.yaml 설정(agent 절) 로드
 ```
 
-의존 방향: `cli → diskusage, cleanup, output, tui` / `tui → cleanup, output` / `output → diskusage, cleanup` /
+의존 방향: `cli → diskusage, cleanup, output, tui, config, cliutil` / `tui → cleanup, output` / `output → diskusage, cleanup` /
 `cleanup → diskusage`. 역방향 의존 금지. `cleanup`은 화면을 모른다.
 
 ## 지켜야 할 규칙

@@ -65,7 +65,27 @@ diskman clean --yes --only go-build-cache,npm-cache   # 비대화형 삭제
   `internal/cleanup/rules/default.yaml`(빌드 시 포함). 형식은 [docs/design-clean.md](docs/design-clean.md).
 - 삭제 기록: `~/.local/state/diskman/clean-history.jsonl`.
 
+## AI 에이전트 모드 (`--agent`)
+
+AI가 셸에서 호출할 수 있게 출력과 권한을 고정한다. 모든 명령에서 `--agent`를 붙이면 JSON 봉투 하나만 stdout에 나온다.
+
+```bash
+diskman --agent ~/Library          # {"ok":true,"data":{...}}
+diskman --agent clean              # 후보 목록 + 사람이 실행할 human_command
+diskman --agent clean --yes --only trash   # 거부(종료 코드 4) + human_command
+```
+
+| 종료 코드 | 의미 |
+|---|---|
+| 0 / 1 / 2 / 3 / 4 | 성공 / 실패 / 인자 오류 / 일부 성공 / 에이전트 모드에서 거부 |
+
+- 에이전트 모드에서는 **삭제하지 않는다.** 삭제는 `human_command`를 Claude Code 밖의 일반 터미널에서 사람이 실행한다.
+- `--agent`가 없어도 환경 변수 `DISKMAN_AGENT`·`CLAUDECODE`가 설정돼 있으면 에이전트 모드다. 삭제는 stdin이 터미널일 때만 한다.
+- 설정: `~/.config/diskman/config.yaml`의 `agent.detect_env`·`agent.delete_requires_tty`. 설계는 [docs/design-agent.md](docs/design-agent.md).
+
 ## 문서
 
 - [docs/design.md](docs/design.md) — 트리 확장 알고리즘, sparse file 처리, 아키텍처
 - [docs/design-clean.md](docs/design-clean.md) — `clean`의 규칙 형식, 안전장치, 기본 규칙 목록
+- [docs/design-agent.md](docs/design-agent.md) — `--agent` 규약, 삭제 차단, 종료 기록
+- [docs/design-mem.md](docs/design-mem.md) — `mem` 조회·종료 설계 (구현 전)
