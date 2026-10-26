@@ -85,11 +85,16 @@ AI의 흐름은 `--dry-run` → 사용자에게 대상 설명 → `mem kill`이�
 
 - 프로세스별 점유: macOS `proc_pid_rusage`의 `ri_phys_footprint`(Activity Monitor의 "메모리" 열과 같은 계열). 권한이 없어
   읽지 못한 프로세스(다른 사용자·root)는 `footprint: null`로 표시하고 합계에서 뺀다.
+- 접근 방법(스파이크 확인, 2026-10-26): `ebitengine/purego`로 `libSystem`의 `proc_listallpids`·`proc_pid_rusage`(flavor 0,
+  `rusage_info_v0`의 `ri_phys_footprint`)·`proc_pidpath`·`host_statistics64`를 **cgo 없이**(`CGO_ENABLED=0`) 읽을 수 있다. cgo·`ps`
+  대체는 필요 없다. 이 맥에서 프로세스 1834개 중 1509개를 읽었고 나머지 325개는 권한 때문에 읽지 못했다(`footprint: null`).
+  RSS와 차이가 크다: Virtualization VM이 RSS 1.4GB, footprint 6.8GB.
 - 시스템 현황: `host_statistics64`(`vm_statistics64`)와 `sysctl`(`hw.memsize`, `vm.swapusage`). 페이지 크기는 하드코딩하지
   않고 시스템에서 읽는다(Apple Silicon은 16KB).
 - 분류(Activity Monitor와 같은 의미): 사용 = 앱 메모리 + 와이어드 + 압축기 점유. 파일 캐시는 따로. 환산은 근사치이고 화면에
   "근사"를 표시한다.
-- 앱 묶음: 실행 경로에서 가장 바깥 `*.app` 번들로 묶는다. 번들이 없으면 실행 파일 이름으로 묶는다. 표시 이름은 번들 이름
+- 앱 묶음: 실행 경로에서 가장 바깥 `*.app` 번들로 묶는다. 번들이 없으면 프로세스 이름(`proc_name`)으로 묶는다 — 실행 파일 경로의 마지막 요소를 쓰면 `claude` CLI가 버전
+  디렉토리 이름(`2.1.310`)으로 나온다. 표시 이름은 번들 이름
   (`Google Chrome`). `ps`처럼 공백에서 자르지 않는다. 같은 이름의 CLI 프로세스(`claude`)는 하나로 묶는다.
 
 ## 안전·권한
@@ -124,9 +129,7 @@ internal/output/mem.go    human 렌더러 (JSON은 agent 봉투)
 
 ## 빌더에게 맡기는 것
 
-- `proc_pid_rusage`·`host_statistics64`는 `x/sys/unix`에 없다. **첫 작업은 접근 방법 스파이크**다. 순서(내 결정): cgo 없는 호출
-  라이브러리(예: `ebitengine/purego`) → cgo → 외부 명령 파싱(`ps`·`vm_stat`) 대체. 대체로 내려가면 `ps`에는 footprint가 없어
-  RSS가 되므로 출력에 `footprint_source: "rss"`를 표시해 AI·사람이 중복 집계 가능성을 알게 한다. 대상은 실행 중인 맥의 아키텍처
-  (arm64 확인됨, amd64는 빌드만 통과하면 된다).
+- `purego`로 정해졌다(「크기」). 새 의존성이므로 `go.mod`에 추가할 때 버전을 확인한다(스파이크는 v0.8.4). 대상은 실행 중인
+  맥의 아키텍처(arm64 확인됨, amd64는 빌드만 통과하면 된다). `vm_statistics64` 구조체의 필드 배치는 스파이크 코드와 `<mach/vm_statistics.h>`를 대조해 확정한다.
 - human 렌더러의 열 구성·정렬·색.
 - 조상 판정 방법(`ppid` 체인).
