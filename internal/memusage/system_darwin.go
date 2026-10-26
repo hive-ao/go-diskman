@@ -57,10 +57,20 @@ type vmStat64 struct {
 	TotalUncompressedPagesInCompressor              uint64
 }
 
+// vnodePathInfo mirrors struct proc_vnodepathinfo: the current and root
+// directory, each a vnode_info (152 bytes) followed by a MAXPATHLEN path.
+type vnodePathInfo struct {
+	CdirInfo [152]byte
+	CdirPath [1024]byte
+	RdirInfo [152]byte
+	RdirPath [1024]byte
+}
+
 const (
-	procPidTBSDInfo = 3 // PROC_PIDTBSDINFO
-	hostVMInfo64    = 4 // HOST_VM_INFO64
-	szomb           = 5 // process status: zombie
+	procPidTBSDInfo      = 3 // PROC_PIDTBSDINFO
+	procPidVnodePathInfo = 9 // PROC_PIDVNODEPATHINFO
+	hostVMInfo64         = 4 // HOST_VM_INFO64
+	szomb                = 5 // process status: zombie
 )
 
 type darwinSystem struct {
@@ -70,6 +80,9 @@ type darwinSystem struct {
 	pidPath     func(pid int32, buf unsafe.Pointer, size uint32) int32
 	hostSelf    func() uint32
 	hostStats   func(host uint32, flavor int32, out unsafe.Pointer, count *uint32) int32
+	// timebase converts mach absolute time (what rusage reports CPU time in)
+	// to nanoseconds: ns = ticks * numer / denom.
+	timebaseNumer, timebaseDenom uint64
 }
 
 var (
@@ -94,6 +107,13 @@ func NewSystem() (System, error) {
 		purego.RegisterLibFunc(&s.pidPath, lib, "proc_pidpath")
 		purego.RegisterLibFunc(&s.hostSelf, lib, "mach_host_self")
 		purego.RegisterLibFunc(&s.hostStats, lib, "host_statistics64")
+		var timebase func(info *[2]uint32) int32
+		purego.RegisterLibFunc(&timebase, lib, "mach_timebase_info")
+		var info [2]uint32
+		if timebase(&info) != 0 || info[1] == 0 {
+			info = [2]uint32{1, 1}
+		}
+		s.timebaseNumer, s.timebaseDenom = uint64(info[0]), uint64(info[1])
 		sysInst = s
 	})
 	return sysInst, sysErr
@@ -179,12 +199,20 @@ func (s *darwinSystem) Process(pid int) (Process, error) {
 	if s.pidRusage(int32(pid), 0, unsafe.Pointer(&ru)) == 0 {
 		fp := ru.PhysFootprint
 		p.Footprint = &fp
+		ticks := ru.UserTime + ru.SystemTime
+		cpu := float64(ticks*s.timebaseNumer/s.timebaseDenom) / 1e9
+		p.CPUSeconds = &cpu
 	}
 	buf := make([]byte, 4096)
 	if l := s.pidPath(int32(pid), unsafe.Pointer(&buf[0]), uint32(len(buf))); l > 0 {
 		p.Path = string(buf[:l])
 	}
 	p.Name = displayName(p, pid)
+
+	var vp vnodePathInfo
+	if s.pidInfo(int32(pid), procPidVnodePathInfo, 0, unsafe.Pointer(&vp), int32(unsafe.Sizeof(vp))) > 0 {
+		p.Cwd = cString(vp.CdirPath[:])
+	}
 	return p, nil
 }
 
