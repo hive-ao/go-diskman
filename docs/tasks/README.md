@@ -4,6 +4,8 @@
 
 - [ ] diskman clean 구현 ([20261023-clean.md](20261023-clean.md)) — 완료 21 · 남음 9, 「남은 일」 참고
 
+- [x] clean: 로그·임시 파일 찾기 ([20261026-clean-logs-temp.md](20261026-clean-logs-temp.md)) — 설계: [design-clean.md](../design-clean.md) 「로그·임시 파일」
+
 ## AI 에이전트·메모리
 
 - [x] AI 에이전트 모드(`--agent`) + 메모리(`mem`) + Skill ([20261026-agent-mem.md](20261026-agent-mem.md)) — 설계: [design-agent.md](../design-agent.md), [design-mem.md](../design-mem.md)

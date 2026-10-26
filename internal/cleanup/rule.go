@@ -37,6 +37,10 @@ const (
 	ActionRemove Action = "remove"
 	// ActionCommand runs Rule.Command; Paths are used only to measure size.
 	ActionCommand Action = "command"
+	// ActionFiles deletes the files under Paths whose name matches
+	// Rule.NameGlob and whose own mtime is older than Rule.OlderThan.
+	// Directories are never deleted.
+	ActionFiles Action = "files"
 )
 
 // Rule is one entry of the rule catalog. YAML keys match docs/design-clean.md.
@@ -52,7 +56,9 @@ type Rule struct {
 	Requires  string   `yaml:"requires"`
 	App       string   `yaml:"app"`
 	OlderThan Duration `yaml:"older_than"`
-	Marker    []string `yaml:"marker"`
+	// NameGlob lists file-name patterns (* ? [...]) for action: files.
+	NameGlob []string `yaml:"name_glob"`
+	Marker   []string `yaml:"marker"`
 	// Estimate is "max" when a command may reclaim less than the measured size.
 	Estimate string `yaml:"estimate"`
 	Provider string `yaml:"provider"`
@@ -98,6 +104,8 @@ type Env struct {
 	TmpDir    string // system temp root, e.g. /private/tmp
 	ConfigDir string // holds the user rule file rules.yaml
 	StateDir  string // holds clean-history.jsonl
+	// Exclude lists paths clean must never list, measure or delete; nil excludes nothing.
+	Exclude *Excluder
 }
 
 // DefaultEnv returns the Env for the current user, honoring

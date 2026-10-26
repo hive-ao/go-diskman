@@ -164,18 +164,41 @@ func WriteRules(w io.Writer, rules []cleanup.Rule) {
 	}
 }
 
-// WriteDiscovered lists large cache-like directories no rule covers.
+// kindTitle is the heading of a Discovered kind.
+func kindTitle(kind string) string {
+	switch kind {
+	case cleanup.KindLog:
+		return "로그·덤프 파일"
+	case cleanup.KindTemp:
+		return "임시·백업 파일"
+	case cleanup.KindDir:
+		return "tmp·log 폴더"
+	}
+	return "캐시 폴더"
+}
+
+// WriteDiscovered lists cache, log and temporary candidates no rule covers,
+// grouped by kind.
 func WriteDiscovered(w io.Writer, found []cleanup.Discovered, home string) {
 	if len(found) == 0 {
-		fmt.Fprintln(w, "규칙에 없는 100MB 이상 캐시 후보가 없습니다.")
+		fmt.Fprintln(w, "규칙에 없는 큰 캐시·로그·임시 파일 후보가 없습니다.")
 		return
 	}
-	fmt.Fprintln(w, "규칙에 없는 큰 캐시 후보 (읽기 전용 — 규칙 추가 검토용)")
+	fmt.Fprintln(w, "규칙에 없는 큰 후보 (읽기 전용 — 규칙 추가·제외 설정 검토용)")
+	kind := ""
 	for _, d := range found {
+		if d.Kind != kind {
+			kind = d.Kind
+			fmt.Fprintf(w, "\n %s\n", kindTitle(kind))
+		}
 		p := d.Path
 		if rest, ok := strings.CutPrefix(p, home+"/"); ok {
 			p = "~/" + rest
 		}
-		fmt.Fprintf(w, "  %10s  %s\n", FormatSize(d.Size), p)
+		when := ""
+		if !d.MTime.IsZero() {
+			when = d.MTime.Format("2006-01-02")
+		}
+		fmt.Fprintf(w, "  %10s  %-10s  %s\n", FormatSize(d.Size), when, printable(p))
 	}
 }

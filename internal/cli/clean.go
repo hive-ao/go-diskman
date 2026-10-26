@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -73,6 +74,13 @@ func runClean(cmd *cobra.Command, opts cleanOptions, st *state) error {
 	out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
 
 	env := cleanup.DefaultEnv()
+	if excludeErr := loadExclude(&env); excludeErr != nil {
+		st.warn(errOut, "경고: %v\n제외 설정을 읽지 못해 삭제하지 않고 목록만 보여 줍니다.", excludeErr)
+		if opts.yes {
+			return excludeErr
+		}
+		opts.dryRun = true
+	}
 	rules, loadErr := cleanup.LoadRules(env)
 	if loadErr != nil {
 		st.warn(errOut, "경고: %v\n고칠 때까지 삭제하지 않고 기본 규칙으로 목록만 보여 줍니다.", loadErr)
@@ -242,4 +250,20 @@ func safeReadyIDs(items []cleanup.Item) []string {
 		}
 	}
 	return ids
+}
+
+// loadExclude reads clean.exclude from config.yaml into env. When the
+// settings cannot be read the exclusions are unknown, so the caller must not
+// delete anything.
+func loadExclude(env *cleanup.Env) error {
+	c, err := config.LoadClean(env.ConfigDir)
+	if err != nil {
+		return err
+	}
+	ex, err := cleanup.NewExcluder(c.Exclude, env.Home)
+	if err != nil {
+		return fmt.Errorf("%s의 clean.exclude: %w", filepath.Join(env.ConfigDir, config.FileName), err)
+	}
+	env.Exclude = ex
+	return nil
 }

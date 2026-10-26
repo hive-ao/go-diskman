@@ -97,7 +97,7 @@ func (jetbrainsProvider) Delete(item Item, env Env) (int64, error) {
 			return freed, err
 		}
 		before := measurePaths([]string{p})
-		if err := removeTree(p, deviceOf(p)); err != nil {
+		if _, err := removeTree(p, deviceOf(p), env.Exclude); err != nil {
 			return freed, err
 		}
 		freed += before - measurePaths([]string{p})

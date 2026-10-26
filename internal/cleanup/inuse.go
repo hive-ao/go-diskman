@@ -52,6 +52,10 @@ func MarkInUse(items []Item, openFiles []string, lsofErr error) {
 			}
 			continue
 		}
+		if it.Rule.Action == ActionFiles {
+			dropBusyFiles(it, openFiles)
+			continue
+		}
 		if it.Rule.OlderThan > 0 {
 			dropBusyEntries(it, openFiles)
 			continue
@@ -96,4 +100,30 @@ func dropBusyEntries(it *Item, openFiles []string) {
 	it.Note = fmt.Sprintf("사용 중인 %d개 제외", len(it.Paths)-len(idle))
 	it.Paths = idle
 	it.Size = measurePaths(idle)
+}
+
+// dropBusyFiles removes files that a process has open from a files item:
+// only those files are kept, the rest are still deleted. The item is in use
+// only if every file is.
+func dropBusyFiles(it *Item, openFiles []string) {
+	open := make(map[string]bool, len(openFiles))
+	for _, f := range openFiles {
+		open[f] = true
+	}
+	var idle []string
+	for _, p := range it.Paths {
+		if !open[p] && !open[realPath(p)] {
+			idle = append(idle, p)
+		}
+	}
+	switch {
+	case len(idle) == len(it.Paths):
+	case len(idle) == 0:
+		it.Status = StatusInUse
+		it.Note = "실행 중인 프로세스가 사용 중"
+	default:
+		it.Note = fmt.Sprintf("사용 중인 %d개 제외", len(it.Paths)-len(idle))
+		it.Paths = idle
+		it.Size = measurePaths(idle)
+	}
 }
