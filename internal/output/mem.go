@@ -1,0 +1,96 @@
+// @author Seok Kyun. Choi.
+// @since 2026-10-26
+package output
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/syakuis/go-diskman/internal/memusage"
+)
+
+// MemData is the JSON shape of `diskman mem`.
+type MemData struct {
+	Stats memusage.Stats `json:"stats"`
+	Apps  []memusage.App `json:"apps"`
+}
+
+func size(n uint64) string { return FormatSize(int64(n)) }
+
+// WriteMem renders the memory overview. Per-process rows appear only when
+// the apps carry their Processes.
+func WriteMem(w io.Writer, format Format, d MemData) error {
+	switch format {
+	case FormatJSON:
+		enc := json.NewEncoder(w)
+		enc.SetEscapeHTML(false)
+		enc.SetIndent("", "  ")
+		return enc.Encode(d)
+	case FormatHuman, "":
+	default:
+		return fmt.Errorf("알 수 없는 출력 형식: %s", format)
+	}
+
+	s := d.Stats
+	fmt.Fprintf(w, "메모리 %s   사용 %s · 파일 캐시 %s · 여유 %s   (압축기 %s · 스왑 %s)  ※ 근사치\n\n",
+		size(s.Total), size(s.Used), size(s.Cached), size(s.Free), size(s.Compressed), size(s.SwapUsed))
+	fmt.Fprintf(w, " %-34s %10s  %s\n", "앱", "점유", "프로세스")
+	for _, a := range d.Apps {
+		count := fmt.Sprint(a.Count)
+		if a.Unreadable > 0 {
+			count += fmt.Sprintf(" (읽을 수 없음 %d)", a.Unreadable)
+		}
+		fmt.Fprintf(w, " %-34s %10s  %s\n", clip(a.Name, 34), size(a.Footprint), count)
+		for _, p := range a.Processes {
+			fmt.Fprintf(w, "   %7d %10s  %s\n", p.PID, footprint(p), clip(p.Name, 40))
+		}
+	}
+	return nil
+}
+
+func footprint(p memusage.Process) string {
+	if p.Footprint == nil {
+		return "-"
+	}
+	return size(*p.Footprint)
+}
+
+func clip(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
+}
+
+// WriteKillTargets lists what a kill would terminate.
+func WriteKillTargets(w io.Writer, targets []memusage.Process, ancestors map[int]bool) {
+	var total uint64
+	for _, p := range targets {
+		line := fmt.Sprintf("  %7d %10s  %s", p.PID, footprint(p), memusage.AppName(p))
+		if p.Footprint != nil {
+			total += *p.Footprint
+		}
+		if ancestors[p.PID] {
+			line += "   ⚠ 이 명령을 실행한 세션의 상위 프로세스"
+		}
+		fmt.Fprintln(w, line)
+	}
+	fmt.Fprintf(w, "  합계 %s · %d개\n", size(total), len(targets))
+}
+
+// WriteKillResults renders what a kill did, one line per target.
+func WriteKillResults(w io.Writer, results []memusage.Result) {
+	for _, r := range results {
+		line := fmt.Sprintf("  %7d %-18s %s", r.PID, r.Result, r.Name)
+		if r.Signal != "" {
+			line += " (" + r.Signal + ")"
+		}
+		if r.Error != "" {
+			line += "  " + r.Error
+		}
+		fmt.Fprintln(w, strings.TrimRight(line, " "))
+	}
+}

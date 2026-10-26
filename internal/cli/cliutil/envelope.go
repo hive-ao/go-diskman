@@ -40,6 +40,9 @@ type Error struct {
 	Code         Code
 	Message      string
 	HumanCommand string
+	// Data is what was done before the failure, for example the per-target
+	// results of a partly successful action. It is sent with the error.
+	Data any
 }
 
 // Error returns the message.
@@ -93,10 +96,11 @@ func WriteOK(w io.Writer, data any, warnings []string) error {
 // WriteError writes a failure envelope for err.
 func WriteError(w io.Writer, err error, warnings []string) error {
 	body := &errorBody{Code: CodeFailed, Message: err.Error()}
+	var data any
 	if e, ok := errors.AsType[*Error](err); ok {
-		body.Code, body.HumanCommand = e.Code, e.HumanCommand
+		body.Code, body.HumanCommand, data = e.Code, e.HumanCommand, e.Data
 	}
-	return encode(w, envelope{OK: false, Error: body, Warnings: warnings})
+	return encode(w, envelope{OK: false, Data: data, Error: body, Warnings: warnings})
 }
 
 func encode(w io.Writer, v envelope) error {

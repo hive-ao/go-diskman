@@ -9,7 +9,7 @@ diskman은 지정한 경로들의 디스크 사용량을 크기순 트리로 보
 - `docs/design.md` — 스캔·트리 확장 알고리즘, 설계 원칙 (구조 변경 작업 전 필수)
 - `docs/design-clean.md` — `diskman clean` 규칙 형식·안전장치 (`internal/cleanup` 작업 전 필수)
 - `docs/design-agent.md` — `--agent` 규약·삭제 차단 (`internal/cli`, `internal/config` 작업 전 필수)
-- `docs/design-mem.md` — `diskman mem` (`internal/memusage` 작업 전 필수, 구현 전)
+- `docs/design-mem.md` — `diskman mem` (`internal/memusage` 작업 전 필수)
 
 ## 저장소 성격
 
@@ -24,13 +24,14 @@ diskman은 지정한 경로들의 디스크 사용량을 크기순 트리로 보
 cmd/main.go          진입점
 internal/diskusage/   디렉토리 크기 계산, 볼륨(df) 조회, 임계치 기반 트리 확장 (도메인)
 internal/cleanup/     clean 규칙 로드·후보 수집·안전장치·삭제·기록 (도메인), rules/default.yaml 기본 규칙
-internal/output/      human(트리)/json 렌더러, clean 목록 렌더러
+internal/memusage/    시스템·프로세스 메모리 조회, 앱 묶음, 프로세스 종료·기록 (도메인, macOS는 purego)
+internal/output/      human(트리)/json 렌더러, clean·mem 렌더러
 internal/tui/         clean 체크리스트 화면 (bubbletea)
 internal/cli/         Cobra 커맨드 트리, cliutil/ 에이전트 응답 봉투·종료 코드
 internal/config/      config.yaml 설정(agent 절) 로드
 ```
 
-의존 방향: `cli → diskusage, cleanup, output, tui, config, cliutil` / `tui → cleanup, output` / `output → diskusage, cleanup` /
+의존 방향: `cli → diskusage, cleanup, memusage, output, tui, config, cliutil` / `tui → cleanup, output` / `output → diskusage, cleanup, memusage` /
 `cleanup → diskusage`. 역방향 의존 금지. `cleanup`은 화면을 모른다.
 
 ## 지켜야 할 규칙
@@ -56,6 +57,11 @@ internal/config/      config.yaml 설정(agent 절) 로드
 - **삭제 안전장치를 우회하지 않는다.** 모든 삭제는 `checkPath`(허용 루트 `$HOME`·`/private/tmp`, 금지 경로,
   심볼릭 링크 거부)를 삭제 직전에 다시 통과해야 하고, 삭제 순회는 링크를 따라가지 않으며 마운트 경계를
   넘지 않는다. Docker 볼륨·Ollama 모델·앱 설정/로그인 데이터는 어떤 규칙에도 넣지 않는다.
+- **`--agent` 모드에서는 삭제 경로가 없다.** 삭제 실행은 `gateDelete`를 통과해야 하고, 에이전트 모드·`agent.delete_requires_tty`
+  위반은 삭제 코드에 닿기 전에 거부한다. 에이전트가 삭제하게 만드는 플래그·분기를 추가하지 않는다. 근거는 `docs/design-agent.md`.
+- **`mem` 테스트는 테스트가 직접 띄운 `sleep` 자식만 종료 대상으로 한다.** 실제 프로세스 목록의 다른 프로세스를 종료하는 테스트를
+  쓰지 않는다. `mem kill`에 허용·보호 목록을 두지 않는다는 것이 사용자 결정이므로(PID ≤ 1·자기 자신·root 실행 거부는 입력 검증),
+  앱 이름 기반 보호 목록을 추가하지 않는다.
 - **`clean` 테스트는 `cleanup.Env`로 홈·tmp를 `t.TempDir()` 아래로 바꿔서 한다.** 실제 홈 경로를 테스트에서
   건드리지 않는다.
 
