@@ -1,0 +1,167 @@
+# 설계 — AI 에이전트 모드 (`--agent`)
+
+## 배경과 의도
+
+diskman은 사람이 터미널에서 쓰는 도구로 출발했다. 이제 AI(Claude Code 등)가 셸에서 직접 호출해 "디스크·메모리가
+부족한 이유를 조사하고, 할 수 있는 조치는 하고, 못 하는 조치는 사람에게 안내"하는 흐름을 지원한다.
+
+핵심은 **AI에게 맡기는 일과 사람만 하는 일의 경계**다. 경계는 사용자가 정했다.
+
+| | AI가 직접 실행 | 사람만 실행 (AI는 명령을 안내) |
+|---|---|---|
+| 조회 | 디스크 트리, 볼륨, clean 후보·규칙·discover, 메모리 현황·프로세스 | |
+| 종료 | 프로세스 종료(`mem kill`) — 허용 목록 없음, OS 권한이 한계 | |
+| 삭제 | | `clean`의 모든 삭제 (safe·review·stale·command·provider) |
+
+## 목표
+
+- `--agent` 하나로 모든 명령이 JSON 고정·비대화형·예측 가능한 종료 코드가 된다.
+- `--agent`에서는 삭제 경로가 **존재하지 않는다**. 플래그 조합으로 열리는 길이 없다.
+- 삭제가 필요할 때 AI가 사람에게 줄 **실행 명령을 JSON으로 제공**한다. AI는 그것을 **별도 터미널에서 실행하라고** 전달한다(Claude Code의 `!`는 안 된다 — 「삭제 차단 방식」).
+- AI가 한 종료는 **사람이 나중에 확인할 수 있게 기록**한다.
+- `skills/diskman/SKILL.md`로 AI가 언제·어떻게 쓰는지 알 수 있다(`~/.claude/guidelines/cli-skill.md`).
+
+## 비목표
+
+- AI에게 삭제 권한을 주지 않는다. `--yes`·`--only`·`--agent` 어떤 조합으로도 AI가 삭제를 실행하는 길을 만들지 않는다.
+- 프로세스 종료에 허용·보호 목록을 두지 않는다(사용자 결정). 막는 것은 OS 권한이고, 권한 상승(`sudo`)은 하지 않는다.
+- MCP 서버는 만들지 않는다. 셸 호출 + Skill로 충분하다.
+
+## 실패로 보는 것 (anti-goals)
+
+- `--agent` 실행으로 파일·디렉토리가 하나라도 지워지는 것(기록 파일 추가는 제외).
+- `--agent`에서 `clean`이 TUI나 `y/N` 프롬프트를 열어 AI 호출이 멈추는 것.
+- 종료 대상 PID가 0·음수·1이라 `kill(2)`가 프로세스 그룹이나 시스템 전체에 신호를 보내는 것.
+- AI가 한 종료가 기록 없이 사라지는 것.
+- 에러가 사람용 문장으로만 나와 AI가 성공/실패를 구분하지 못하는 것.
+
+## `--agent` 규약
+
+루트 영속 플래그(`diskman --agent …`, 모든 서브커맨드에서 유효).
+
+- 출력은 항상 JSON(`--format json`을 대체한다. 기존 `--format json`은 그대로 유지).
+- 프롬프트·TUI·색·진행률을 쓰지 않는다. stderr에도 사람용 장식을 쓰지 않는다.
+- stdout에는 JSON 문서 **하나**만 나온다.
+
+### 응답 봉투
+
+```json
+{ "ok": true,  "data": { } }
+{ "ok": false, "error": { "code": "refused", "message": "…", "human_command": "diskman clean" } }
+```
+
+- `error.code`: `usage`(잘못된 인자) · `refused`(에이전트 모드에서 항상 거부) · `failed`(실행 실패) · `partial`(일부만 성공).
+- `error.human_command`: 사람이 해야 할 일이 있을 때만 있다. 그대로 셸에 붙여 넣어 실행할 수 있는 한 줄.
+
+### 에이전트 모드 판정과 파싱 오류 (내 결정)
+
+- `--agent` 플래그 또는 환경 변수 `DISKMAN_AGENT=1`이면 에이전트 모드다. 플래그 파싱 전에 argv를 먼저 훑어 판정한다.
+- cobra의 파싱 오류(모르는 플래그·잘못된 인자)도 에이전트 모드에서는 봉투(`usage`, 종료 코드 2)로 나온다. cobra의 자체 usage·에러
+  출력은 끈다. `--help`는 사람용 텍스트 그대로 둔다.
+
+### 종료 코드 (내 결정)
+
+| 코드 | 의미 |
+|---|---|
+| 0 | 성공 |
+| 1 | 실행 실패(`failed`) |
+| 2 | 인자 오류(`usage`) |
+| 3 | 일부만 성공(`partial`, 예: PID 3개 중 1개가 권한 거부) |
+| 4 | 에이전트 모드에서 거부(`refused`) |
+
+종료 코드와 `error.code`는 항상 일치한다.
+
+## 명령별 `--agent` 동작
+
+| 명령 | `--agent`에서 |
+|---|---|
+| `diskman [경로…]` | 기존 JSON 트리. 봉투로 감싼다 |
+| `diskman clean` | **목록만**(`--dry-run`과 같다). 후보마다 `human_command` 안내 포함 |
+| `diskman clean --rules`·`--discover` | 읽기 전용이라 허용 |
+| `diskman clean --yes`·`--only`로 삭제 | **거부(4)**. `error.human_command`에 사람이 실행할 명령을 담는다 |
+| `diskman mem …` | 조회·종료 허용([design-mem.md](design-mem.md)) |
+
+### `clean`의 에이전트 모드 계약 (내 결정)
+
+- `--agent clean`(삭제 플래그 없음) → 종료 코드 0, `data`에 후보 목록과 `human_command`.
+- `--agent clean --yes`(+`--only …`) → 종료 코드 4, `error.code: refused`. 후보 목록은 싣지 않는다.
+  `error.human_command`는 AI가 요청한 `--only` ID 중 사용 중이 아닌 것을 그대로 담은 `diskman clean --yes --only <ids>`다
+  (`--agent` 없이). 요청에 `--only`가 없었거나 stale 등 `--yes`로 안내할 수 없는 항목이면 `diskman clean`(체크리스트).
+- 삭제 외 플래그(`--rules`·`--discover`·`--dry-run`)는 평소대로 동작한다.
+
+### 삭제 차단 방식
+
+- **코드 경로로 막는다.** `cli`의 `clean`은 에이전트 모드에서 `cleanup`의 삭제 실행 함수를 부르기 전에 거부를 반환한다. 삭제
+  실행기는 에이전트 모드 플래그를 받지 않으므로 "플래그를 잘못 넘겨 열리는" 경로가 없다. 테스트가 `--agent --yes --only`로
+  `t.TempDir()` 아래 대상이 남아 있음을 확인한다.
+- **경계는 diskman 설정이 소유한다**(사용자 결정). Claude Code의 `settings.json` 같은 외부 도구 설정에 두지 않는다.
+  `config.yaml`([design-clean.md](design-clean.md) 「설정」과 같은 파일)에 `agent` 절을 둔다:
+
+  ```yaml
+  agent:
+    detect_env: [DISKMAN_AGENT, CLAUDECODE]   # 이 환경 변수 중 하나라도 있으면 --agent 없이도 에이전트 모드
+    delete_requires_tty: true                 # 삭제는 stdin이 터미널일 때만. false면 스크립트가 --yes로 지울 수 있다
+  ```
+
+  - `detect_env`: AI가 `--agent`를 빼먹어도 에이전트 모드가 된다. 이 세션의 Bash 도구 환경에는 `CLAUDECODE`가 설정돼 있고
+    stdin은 TTY가 아니다(2026-10-26 확인).
+  - `delete_requires_tty`: 삭제 실행 직전 stdin이 터미널이 아니면 거부(종료 코드 4)한다. AI의 Bash 도구는 TTY가 없다.
+  - 엄격하게 읽는다(`config.yaml` 오류 시 에이전트 규칙은 **가장 안전한 쪽**, 즉 둘 다 켜짐으로 간주한다).
+- **한계**: 설정 파일을 AI가 고칠 수 있으면 경계도 같이 풀린다. 설정은 사용자가 직접 바꾸는 파일이라는 전제이고, SKILL.md에
+  "`~/.config/diskman/config.yaml`을 수정하지 않는다"를 명시한다. 이 한계도 "항상 거부되는 커맨드" 절에 적는다.
+- **확인된 사실(2026-10-26)**: Claude Code의 `!` 실행도 `CLAUDECODE`가 설정돼 있고 stdin이 TTY가 아니다. AI의 Bash 도구와
+  구분되지 않는다. 따라서 위 두 설정이 켜진 기본값에서는 `!`로 실행한 삭제도 거부된다. 이를 받아들인다 — **삭제는 Claude Code
+  밖의 일반 터미널에서만** 한다. 그래서 `human_command`·SKILL.md의 안내 문구는 "새 터미널에서 실행"이다.
+
+### `clean` 삭제 안내 (`human_command`)
+
+- `data` 최상위에 `human_command`: 후보 중 safe 그룹 전체를 지우는 명령(`diskman clean --yes --only <id,…>`). 사람이 **Claude
+  Code 밖의 일반 터미널**에서 실행하는 것이 전제라 `--agent` 없이 쓰는 형태다.
+- review·stale 항목은 `--only`로 안내하지 않는다. stale은 원래 `--yes`로 지울 수 없다([design-clean.md](design-clean.md)).
+  그런 항목은 `human_command: "diskman clean"`(체크리스트)로 안내하고, JSON에는 항목마다 `needs_manual_review: true`.
+- 사용 중이라 선택할 수 없는 항목은 안내 명령에 넣지 않는다.
+- AI는 이 명령을 **실행하지 않고** 사용자에게 보여 준다.
+
+## 기록 — AI가 한 종료
+
+AI가 한 일을 사람이 사후에 알 수 있어야 한다. `clean-history.jsonl`과 같은 방식으로 종료 기록을 남긴다.
+
+- 위치: `$XDG_STATE_HOME/diskman/mem-history.jsonl` (없으면 `~/.local/state/diskman/`).
+- **PID마다** 두 줄(내 결정): 신호를 보내기 **전**에 `event: "attempt"`, 끝난 뒤에 `event: "result"`. 호출한 세션 자신의 조상을
+  종료해 결과 줄을 못 쓰는 경우에도 시도는 남는다.
+- 필드: `ts`, `event`, `agent`(true/false), `pid`, `name`, `path`, `start_time`, 그리고 `result` 줄에는 `signal`(TERM/KILL)·`result`.
+- 입력 검증에서 거부된 요청(PID ≤ 1, 자기 자신)은 신호를 보낸 적이 없으므로 기록하지 않는다. `already_gone`은 `result`만 기록한다.
+- 회전하지 않는다(append 전용, 한 줄이 작다).
+- `--agent` 조회는 기록하지 않는다(파괴적 동작만).
+
+## Skill
+
+- `skills/diskman/SKILL.md` — `cli-skill.md`의 본문 구성을 따른다(사전 확인, 항상 `--agent`, 커맨드 표, 종료 코드, JSON 계약,
+  **항상 거부되는 커맨드**, 대표 워크플로우).
+- 대표 워크플로우는 두 가지: ① 디스크 부족 → `diskman` 트리 → `clean` 후보 → **사용자에게 삭제 명령 안내**,
+  ② 메모리 부족 → `mem` 조회 → 사용자에게 종료 후보 설명 → `mem kill`.
+- 설치: `~/.claude/skills/diskman`으로 심볼릭 링크. 저장소 밖을 건드리므로 `build.sh`가 자동으로 연결하지 않고, README에
+  연결 명령(`ln -s`)만 적는다. (내 결정)
+- README의 명령 표·`--agent` 절이 바뀌면 SKILL.md도 같은 커밋에서 갱신한다.
+
+## 구조
+
+```text
+internal/agent/      응답 봉투, 종료 코드, 에러 코드 (cli와 output이 공유하는 계약)
+internal/cli/        --agent 영속 플래그, 서브커맨드별 분기, 거부 처리
+skills/diskman/      SKILL.md
+```
+
+의존 방향은 기존 규칙을 따른다(`cli → …`, 역방향 금지). `internal/agent`는 도메인 패키지를 import하지 않는다.
+
+## 결정한 것 (내 결정 — 사용자 확인 전)
+
+- 플래그 이름 `--agent`(`cli-skill.md` 관례). 봉투 구조·종료 코드 값.
+- 삭제 안내는 safe 그룹만 `--only` 명령으로, 나머지는 체크리스트로.
+- 종료 기록 파일은 `clean` 기록과 분리한 `mem-history.jsonl`.
+
+## 빌더에게 맡기는 것
+
+- 봉투·`data` 스키마의 세부 필드 이름과 기존 `--format json` 출력과의 매핑.
+- `internal/agent` 패키지가 필요한지(작으면 `output`에 둬도 된다). 의존 방향만 지킨다.
+- `human_command`의 인용·이스케이프(경로·ID에 공백이 있는 경우).
