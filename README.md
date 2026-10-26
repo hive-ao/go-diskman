@@ -102,8 +102,9 @@ diskman --agent clean --yes --only trash   # 거부(종료 코드 4) + human_com
 
 ### Skill 설치
 
-AI(Claude Code)가 쓰는 방법은 [skills/diskman/SKILL.md](skills/diskman/SKILL.md)에 있다. 저장소에 있는 것만으로는 활성화되지 않으니
-개인 스킬 디렉터리에 링크한다(원본은 저장소, 복사하지 않는다).
+AI(Claude Code)가 쓰는 방법은 [skills/diskman/SKILL.md](skills/diskman/SKILL.md)에 있다. `./build.sh`가 바이너리를 설치한 뒤
+`~/.claude/skills/diskman`을 이 저장소의 `skills/diskman`으로 심볼릭 링크한다(원본은 저장소, 복사하지 않는다).
+이미 같은 링크면 건너뛰고, 다른 것이 있으면 덮어쓰지 않고 경고만 한다. `~/.claude`가 없으면 하지 않는다. 수동으로 하려면:
 
 ```bash
 ln -s "$(pwd)/skills/diskman" ~/.claude/skills/diskman
