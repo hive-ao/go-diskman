@@ -30,3 +30,19 @@ cp "$SRC" "$INSTALL_DIR/${APP_NAME}"
 [ -n "$TMP_BIN" ] && rm -f "$TMP_BIN"
 echo ""
 echo "Installed: $INSTALL_DIR/${APP_NAME} (from $SRC)"
+
+# Skill 활성화: 저장소의 skills/<앱>을 ~/.claude/skills/<앱>에 심볼릭 링크로 연결한다.
+# 이미 같은 링크면 건너뛰고, 다른 것이 있으면 덮어쓰지 않고 경고만 한다.
+SKILL_SRC="$(cd "$(dirname "$0")" && pwd -P)/skills/${APP_NAME}"
+SKILL_LINK="$HOME/.claude/skills/${APP_NAME}"
+if [ -d "$SKILL_SRC" ] && [ -d "$HOME/.claude" ]; then
+  mkdir -p "$HOME/.claude/skills"
+  if [ -L "$SKILL_LINK" ] && [ "$(cd "$SKILL_LINK" 2>/dev/null && pwd -P)" = "$SKILL_SRC" ]; then
+    echo "Skill: already linked ($SKILL_LINK)"
+  elif [ -e "$SKILL_LINK" ] || [ -L "$SKILL_LINK" ]; then
+    echo "Skill: $SKILL_LINK already exists and is not this repo's skill — not overwritten" >&2
+  else
+    ln -s "$SKILL_SRC" "$SKILL_LINK"
+    echo "Skill: linked $SKILL_LINK -> $SKILL_SRC"
+  fi
+fi
