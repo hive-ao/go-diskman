@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode"
 
 	"github.com/syakuis/go-diskman/internal/memusage"
 )
@@ -76,7 +77,7 @@ func processLabel(p memusage.Process) string {
 	if p.Cwd == "" {
 		return clip(p.Name, 40)
 	}
-	return clip(p.Name, 40) + "  " + p.Cwd
+	return clip(p.Name, 40) + "  " + clip(p.Cwd, 120)
 }
 
 func footprint(p memusage.Process) string {
@@ -86,7 +87,21 @@ func footprint(p memusage.Process) string {
 	return size(*p.Footprint)
 }
 
+// printable replaces control characters with "?". Process names, argv[0]
+// and working directories are set by the processes themselves, so they may
+// carry terminal escape sequences; JSON output is escaped already, but text
+// written to a terminal must not be.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return '?'
+		}
+		return r
+	}, s)
+}
+
 func clip(s string, n int) string {
+	s = printable(s)
 	r := []rune(s)
 	if len(r) <= n {
 		return s
@@ -98,9 +113,9 @@ func clip(s string, n int) string {
 func WriteKillTargets(w io.Writer, targets []memusage.Process, ancestors map[int]bool) {
 	var total uint64
 	for _, p := range targets {
-		line := fmt.Sprintf("  %7d %10s  %s", p.PID, footprint(p), memusage.AppName(p))
+		line := fmt.Sprintf("  %7d %10s  %s", p.PID, footprint(p), clip(memusage.AppName(p), 40))
 		if p.Cwd != "" {
-			line += "  " + p.Cwd
+			line += "  " + clip(p.Cwd, 120)
 		}
 		if p.Footprint != nil {
 			total += *p.Footprint
@@ -116,7 +131,7 @@ func WriteKillTargets(w io.Writer, targets []memusage.Process, ancestors map[int
 // WriteKillResults renders what a kill did, one line per target.
 func WriteKillResults(w io.Writer, results []memusage.Result) {
 	for _, r := range results {
-		line := fmt.Sprintf("  %7d %-18s %s", r.PID, r.Result, r.Name)
+		line := fmt.Sprintf("  %7d %-18s %s", r.PID, r.Result, clip(r.Name, 40))
 		if r.Signal != "" {
 			line += " (" + r.Signal + ")"
 		}
