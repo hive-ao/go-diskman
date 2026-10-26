@@ -45,6 +45,10 @@ func TestDefaultRulesValid(t *testing.T) {
 			if len(r.Command) == 0 || len(r.Paths) == 0 {
 				t.Errorf("%s: command rules need command and paths", r.ID)
 			}
+		case r.Action == ActionFiles:
+			if len(r.Paths) == 0 || len(r.NameGlob) == 0 || r.OlderThan <= 0 {
+				t.Errorf("%s: files rules need paths, name_glob and older_than", r.ID)
+			}
 		case r.Action == ActionContents || r.Action == ActionRemove:
 			if len(r.Paths) == 0 {
 				t.Errorf("%s: no paths", r.ID)

@@ -15,7 +15,12 @@ import (
 type Usage struct {
 	Size   int64     // actual disk usage in bytes
 	Newest time.Time // most recent mtime of path or anything under it
+	// Skipped counts entries (with their subtrees) that MeasureSkipping left out.
+	Skipped int
 }
+
+// FileDiskUsage is the disk space info occupies, in blocks (see diskUsage).
+func FileDiskUsage(info os.FileInfo) int64 { return diskUsage(info) }
 
 var (
 	mountsOnce   sync.Once
@@ -33,8 +38,15 @@ func cachedMountPoints() map[string]bool {
 // entries that are unreadable or vanish mid-walk are skipped. A missing
 // path yields a zero Usage and no error.
 func Measure(path string) (Usage, error) {
+	return MeasureSkipping(path, nil)
+}
+
+// MeasureSkipping is Measure that leaves out every entry for which skip
+// returns true, together with everything beneath it, and counts them in
+// Usage.Skipped. A nil skip skips nothing; path itself is never skipped.
+func MeasureSkipping(path string, skip func(path string) bool) (Usage, error) {
 	var u Usage
-	err := walk(path, func(fi fs.FileInfo) bool {
+	err := walkSkipping(path, skip, &u.Skipped, func(fi fs.FileInfo) bool {
 		if !fi.IsDir() {
 			u.Size += diskUsage(fi)
 		}
@@ -63,6 +75,12 @@ var errStop = errors.New("stop")
 // walk calls visit for path and every entry beneath it (without following
 // symlinks or crossing filesystems) until visit returns true.
 func walk(path string, visit func(fs.FileInfo) bool) error {
+	return walkSkipping(path, nil, nil, visit)
+}
+
+// walkSkipping is walk that does not visit (or descend into) entries
+// matched by skip, adding one to *skipped for each.
+func walkSkipping(path string, skip func(string) bool, skipped *int, visit func(fs.FileInfo) bool) error {
 	info, err := os.Lstat(path)
 	if err != nil {
 		if os.IsNotExist(err) || os.IsPermission(err) {
@@ -85,6 +103,15 @@ func walk(path string, visit func(fs.FileInfo) bool) error {
 			return err
 		}
 		if p == path || d.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		if skip != nil && skip(p) {
+			if skipped != nil {
+				*skipped++
+			}
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		fi, err := d.Info()
@@ -111,6 +138,10 @@ func walk(path string, visit func(fs.FileInfo) bool) error {
 	}
 	return err
 }
+
+// InMountTable reports whether path is in the system mount table. It is a
+// cheap map lookup; IsMountPoint also compares device IDs with a stat.
+func InMountTable(path string) bool { return cachedMountPoints()[path] }
 
 // IsMountPoint reports whether path is the root of a mounted filesystem:
 // it appears in the mount table, or its device differs from its parent's.

@@ -45,7 +45,7 @@ diskman --format json .              # JSON 출력
 ```bash
 diskman clean                  # 후보 → 체크리스트(↑↓ 이동 · space 선택 · a 그룹 전체 · enter 삭제 · q 취소)
 diskman clean --dry-run        # 목록만, 삭제 없음
-diskman clean --discover       # 규칙에 없는 100MB 이상 캐시 디렉토리 (읽기 전용)
+diskman clean --discover       # 규칙에 없는 큰 캐시·로그·임시 파일 후보 (읽기 전용)
 diskman clean --rules          # 적용 중인 규칙과 출처(builtin/user)
 diskman clean --yes --only go-build-cache,npm-cache   # 비대화형 삭제
 ```
@@ -64,6 +64,21 @@ diskman clean --yes --only go-build-cache,npm-cache   # 비대화형 삭제
 - 규칙 추가: 이 맥에서만 쓸 규칙은 `~/.config/diskman/rules.yaml`, 검증된 규칙은
   `internal/cleanup/rules/default.yaml`(빌드 시 포함). 형식은 [docs/design-clean.md](docs/design-clean.md).
 - 삭제 기록: `~/.local/state/diskman/clean-history.jsonl`.
+- 로그·임시 파일: `action: files` 규칙이 이름 패턴과 나이로 고른 **개별 파일**만 지운다(`gradle-daemon-logs`, `jetbrains-logs-old`).
+  `--discover`는 규칙에 없는 로그(`*.log`, `hs_err_pid*`, `*.hprof`…)·임시 파일(`*.tmp`, `*.swp`, `*.bak`…)·`tmp`/`log` 폴더를 종류별로
+  보여 준다. 찾아서 보여 주기만 하며 지우는 것은 규칙으로 만든 것뿐이다.
+- 제외: `~/.config/diskman/config.yaml`의 `clean.exclude`에 폴더·파일 glob을 적으면 후보·크기·삭제·discover 어디에도 나오지 않는다.
+
+  ```yaml
+  clean:
+    exclude:
+      - ~/Library/Caches/Google   # 경로 (그 아래 전부)
+      - "**/node_modules"         # ** = 폴더 0개 이상, 맨 앞이면 어느 위치든
+      - .git                      # 이름만 쓰면 어디에 있든
+      - "*.keep"
+  ```
+
+  설정을 읽지 못하면(오타 등) 삭제하지 않고 목록만 보여 준다. 문법은 [docs/design-clean.md](docs/design-clean.md) 「제외」.
 
 ## 메모리 (`diskman mem`)
 

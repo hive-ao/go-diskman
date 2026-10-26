@@ -4,12 +4,14 @@ package cleanup
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/syakuis/go-diskman/internal/diskusage"
@@ -122,10 +124,16 @@ func Collect(rules []Rule, env Env, providers map[string]Provider) ([]Item, []st
 
 		for _, pattern := range r.Paths {
 			for _, m := range expand(pattern, env) {
-				if !hasMarker(m.appRoot, r.Marker) {
+				if !hasMarker(m.appRoot, r.Marker) || env.Exclude.Match(m.path) {
 					continue
 				}
 				app := strings.ReplaceAll(r.App, "{1}", m.capture)
+				if r.Action == ActionFiles {
+					if it, ok := collectFiles(r, m.path, env, &skipped); ok {
+						items = append(items, it)
+					}
+					continue
+				}
 				if r.OlderThan > 0 {
 					if it, ok := collectOlder(r, m.path, app, env, &skipped); ok {
 						items = append(items, it)
@@ -143,8 +151,8 @@ func Collect(rules []Rule, env Env, providers map[string]Provider) ([]Item, []st
 	}
 
 	items = mergeByApp(items)
-	measure(items)
-	items = dedupe(items)
+	measure(items, env)
+	items = dedupe(items, env)
 
 	out := items[:0]
 	for _, it := range items {
@@ -167,7 +175,7 @@ func collectOlder(r *Rule, dir, app string, env Env, skipped *[]string) (Item, b
 	it := Item{Rule: r, App: app, Status: StatusReady}
 	for _, e := range entries {
 		p := filepath.Join(dir, e.Name())
-		if !ownedByMe(p) {
+		if !ownedByMe(p) || env.Exclude.Match(p) {
 			continue // shared dirs like /private/tmp hold other users' entries
 		}
 		if err := checkPath(p, env); err != nil {
@@ -183,7 +191,10 @@ func collectOlder(r *Rule, dir, app string, env Env, skipped *[]string) (Item, b
 }
 
 // measure fills Size for path items that do not have one yet, in parallel.
-func measure(items []Item) {
+// Excluded subpaths are left out of the size; a command item that contains
+// one cannot honor the exclusion (the command cleans its whole directory),
+// so it becomes unavailable.
+func measure(items []Item, env Env) {
 	sem := make(chan struct{}, runtime.NumCPU())
 	var wg sync.WaitGroup
 	for i := range items {
@@ -195,10 +206,31 @@ func measure(items []Item) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			it.Size = measurePaths(it.Paths)
+			size, skipped := measureExcluding(it.Paths, env.Exclude)
+			it.Size = size
+			if skipped > 0 && it.Rule.Action == ActionCommand {
+				it.Status = StatusUnavailable
+				it.Note = "제외 설정과 겹쳐 명령으로는 지울 수 없음"
+			}
 		}(&items[i])
 	}
 	wg.Wait()
+}
+
+// measureExcluding is measurePaths without the entries ex excludes; skipped
+// counts how many it left out.
+func measureExcluding(paths []string, ex *Excluder) (size int64, skipped int) {
+	var skip func(string) bool
+	if !ex.Empty() {
+		skip = ex.Match
+	}
+	for _, p := range paths {
+		if u, err := diskusage.MeasureSkipping(p, skip); err == nil {
+			size += u.Size
+			skipped += u.Skipped
+		}
+	}
+	return size, skipped
 }
 
 func measurePaths(paths []string) int64 {
@@ -213,24 +245,52 @@ func measurePaths(paths []string) int64 {
 
 // dedupe drops items whose paths lie inside another item's path, or that
 // repeat a path an earlier item already has, so no byte is counted (or
-// deleted) twice. Earlier rules win ties.
-func dedupe(items []Item) []Item {
-	var roots []string
+// deleted) twice. Earlier rules win ties. A files item (many individual
+// files) loses only the files another item covers, not the whole item.
+func dedupe(items []Item, env Env) []Item {
+	roots := map[string]bool{}
 	for _, it := range items {
-		roots = append(roots, it.Paths...)
+		for _, p := range it.Paths {
+			roots[p] = true
+		}
 	}
+	insideRoot := func(p string) bool {
+		for dir := filepath.Dir(p); dir != p && dir != "/" && dir != "."; p, dir = dir, filepath.Dir(dir) {
+			if roots[dir] {
+				return true
+			}
+		}
+		return false
+	}
+
 	claimed := map[string]bool{}
 	out := items[:0]
 	for _, it := range items {
+		if it.Rule.Action == ActionFiles {
+			var keep []string
+			for _, p := range it.Paths {
+				if !claimed[p] && !insideRoot(p) {
+					keep = append(keep, p)
+				}
+			}
+			if len(keep) == 0 {
+				continue
+			}
+			if len(keep) != len(it.Paths) {
+				it.Paths = keep
+				it.Size, _ = measureExcluding(keep, env.Exclude)
+			}
+			for _, p := range keep {
+				claimed[p] = true
+			}
+			out = append(out, it)
+			continue
+		}
 		drop := false
 		for _, p := range it.Paths {
-			if claimed[p] {
+			if claimed[p] || insideRoot(p) {
 				drop = true
-			}
-			for _, r := range roots {
-				if within(p, r) {
-					drop = true
-				}
+				break
 			}
 		}
 		if drop {
@@ -253,7 +313,7 @@ func (it Item) Location(home string) string {
 	}
 	p := it.Paths[0]
 	if len(it.Paths) > 1 {
-		p = fmt.Sprintf("%s (%d개)", filepath.Dir(p), len(it.Paths))
+		p = fmt.Sprintf("%s (%d개)", commonDir(it.Paths), len(it.Paths))
 	}
 	if home != "" {
 		if rest, ok := strings.CutPrefix(p, home+string(filepath.Separator)); ok {
@@ -263,21 +323,143 @@ func (it Item) Location(home string) string {
 	return p
 }
 
-// Discovered is a large cache-like directory no rule covers yet.
-type Discovered struct {
-	Path string `json:"path"`
-	Size int64  `json:"size"`
+// commonDir is the deepest directory that contains every path.
+func commonDir(paths []string) string {
+	dir := filepath.Dir(paths[0])
+	for _, p := range paths[1:] {
+		for dir != "/" && dir != "." && !within(p, dir) {
+			dir = filepath.Dir(dir)
+		}
+	}
+	return dir
 }
 
-// discoverMinSize is the smallest directory Discover reports.
-const discoverMinSize = 100 << 20
+// Kinds of Discovered candidates.
+const (
+	KindCache = "cache" // a cache directory
+	KindLog   = "log"   // a log, crash dump or heap dump file
+	KindTemp  = "temp"  // a temporary or backup file
+	KindDir   = "dir"   // a directory named tmp, temp, log or logs
+)
 
-// Discover lists cache-like directories of at least 100MB that none of
-// items covers: direct children of ~/Library/Caches and ~/.cache, and
-// directories named *Cache* directly under an app's Application Support
-// folder. It is read-only and meant to find the next rules to write.
+// Discovered is a large cache, log or temporary candidate no rule covers.
+type Discovered struct {
+	Path  string    `json:"path"`
+	Size  int64     `json:"size"`
+	Kind  string    `json:"kind"`
+	MTime time.Time `json:"mtime,omitzero"`
+}
+
+const (
+	// discoverMinSize is the smallest cache or named directory Discover reports.
+	discoverMinSize = 100 << 20
+	// discoverMinFile is the smallest log or temp file Discover reports.
+	discoverMinFile = 50 << 20
+	// discoverPerKind caps how many candidates of each kind are returned.
+	discoverPerKind = 20
+	// discoverDepth is how many levels below a search root Discover looks.
+	discoverDepth = 6
+)
+
+var (
+	logGlobs  = []string{"*.log", "*.log.[0-9]*", "*.log.gz", "*.out", "hs_err_pid*", "*.hprof", "core.[0-9]*"}
+	tempGlobs = []string{"*.tmp", "*.temp", "*.swp", "*.bak", "*~", "*.crdownload", "*.part"}
+	dirNames  = []string{"tmp", "temp", ".tmp", "log", "logs"}
+	// discoverSkipNames are never entered: dependencies and repository
+	// internals are not logs even when they hold files named like them.
+	discoverSkipNames = []string{"node_modules", ".git"}
+)
+
+// Discover lists candidates that none of items covers, for finding the next
+// rules to write. It is read-only. It reports: cache directories of at least
+// 100MB (direct children of ~/Library/Caches and ~/.cache, and *Cache*
+// directories under an app's Application Support folder); log and temporary
+// files of at least 50MB and directories named tmp, temp, log or logs of at
+// least 100MB, found below the home directory, /private/tmp and
+// /private/var/tmp. Excluded paths are not looked at.
 func Discover(env Env, items []Item) []Discovered {
-	var candidates []string
+	covered := map[string]bool{}
+	for _, it := range items {
+		for _, p := range it.Paths {
+			covered[p] = true
+		}
+	}
+	isCovered := func(p string) bool {
+		for q := p; q != "/" && q != "."; q = filepath.Dir(q) {
+			if covered[q] {
+				return true
+			}
+		}
+		return false
+	}
+	coversInside := func(dir string) bool {
+		for c := range covered {
+			if within(c, dir) {
+				return true
+			}
+		}
+		return false
+	}
+
+	var cacheDirs []string
+	for _, c := range discoverCacheDirs(env) {
+		if !env.Exclude.Match(c) && !isCovered(c) && !coversInside(c) {
+			cacheDirs = append(cacheDirs, c)
+		}
+	}
+	out := measureDirs(cacheDirs, env.Exclude, KindCache, discoverMinSize)
+
+	var dirs []string
+	for _, root := range discoverRoots(env) {
+		files, namedDirs := walkForLogsAndTemp(root, env, isCovered)
+		out = append(out, files...)
+		dirs = append(dirs, namedDirs...)
+	}
+	var namedDirs []string
+	for _, d := range dirs {
+		if !coversInside(d) {
+			namedDirs = append(namedDirs, d)
+		}
+	}
+	out = append(out, measureDirs(namedDirs, env.Exclude, KindDir, discoverMinSize)...)
+
+	sort.SliceStable(out, func(a, b int) bool {
+		if out[a].Kind != out[b].Kind {
+			return kindOrder(out[a].Kind) < kindOrder(out[b].Kind)
+		}
+		return out[a].Size > out[b].Size
+	})
+	var capped []Discovered
+	count := map[string]int{}
+	for _, d := range out {
+		if count[d.Kind]++; count[d.Kind] <= discoverPerKind {
+			capped = append(capped, d)
+		}
+	}
+	return capped
+}
+
+func kindOrder(k string) int {
+	switch k {
+	case KindLog:
+		return 0
+	case KindTemp:
+		return 1
+	case KindDir:
+		return 2
+	}
+	return 3
+}
+
+func mtimeOf(p string) time.Time {
+	if info, err := os.Lstat(p); err == nil {
+		return info.ModTime()
+	}
+	return time.Time{}
+}
+
+func discoverCacheDirs(env Env) []string {
+	var dirs []string
 	for _, pattern := range []string{
 		"~/Library/Caches/*",
 		"~/.cache/*",
@@ -285,33 +467,130 @@ func Discover(env Env, items []Item) []Discovered {
 	} {
 		for _, m := range expand(pattern, env) {
 			if info, err := os.Lstat(m.path); err == nil && info.IsDir() {
-				candidates = append(candidates, m.path)
+				dirs = append(dirs, m.path)
 			}
 		}
 	}
+	return dirs
+}
 
-	var covered []string
-	for _, it := range items {
-		covered = append(covered, it.Paths...)
+// discoverRoots are the places searched for logs and temporary files.
+func discoverRoots(env Env) []string {
+	roots := []string{env.Home, env.TmpDir}
+	if varTmp := filepath.Join(filepath.Dir(env.TmpDir), "var", "tmp"); varTmp != env.TmpDir {
+		if info, err := os.Lstat(varTmp); err == nil && info.IsDir() {
+			roots = append(roots, varTmp)
+		}
+	}
+	return roots
+}
+
+// walkForLogsAndTemp walks root once, at most discoverDepth levels deep,
+// and returns log and temp files of at least discoverMinFile plus the
+// directories named like temporary or log folders (not entered). The
+// entries directly under root are walked in parallel.
+func walkForLogsAndTemp(root string, env Env, isCovered func(string) bool) (files []Discovered, dirs []string) {
+	rootDev := deviceOf(root)
+	sameDevice := func(d fs.DirEntry) bool {
+		info, err := d.Info()
+		if err != nil {
+			return false
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		return !ok || uint64(st.Dev) == rootDev
+	}
+	skipRel := map[string]bool{}
+	if root == env.Home {
+		for _, s := range []string{"Library/Caches", "Library/CloudStorage", "Library/Mobile Documents", ".Trash"} {
+			skipRel[filepath.FromSlash(s)] = true
+		}
 	}
 
-	var out []Discovered
-	for _, c := range candidates {
-		skip := false
-		for _, p := range covered {
-			if c == p || within(c, p) || within(p, c) {
-				skip = true
-				break
+	var mu sync.Mutex
+	visit := func(p string, d fs.DirEntry, err error) error {
+		if err != nil || p == root {
+			return nil
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		rel, _ := filepath.Rel(root, p)
+		if d.IsDir() {
+			if strings.Count(rel, string(filepath.Separator)) >= discoverDepth-1 ||
+				skipRel[rel] || env.Exclude.Match(p) || isCovered(p) ||
+				nameMatches(discoverSkipNames, d.Name()) ||
+				diskusage.InMountTable(p) || !sameDevice(d) {
+				return filepath.SkipDir
 			}
+			if nameMatches(dirNames, strings.ToLower(d.Name())) {
+				mu.Lock()
+				dirs = append(dirs, p)
+				mu.Unlock()
+				return filepath.SkipDir
+			}
+			return nil
 		}
-		if skip {
-			continue
+		kind := ""
+		switch {
+		case nameMatches(logGlobs, d.Name()):
+			kind = KindLog
+		case nameMatches(tempGlobs, d.Name()):
+			kind = KindTemp
+		default:
+			return nil
 		}
-		if size := measurePaths([]string{c}); size >= discoverMinSize {
-			out = append(out, Discovered{Path: c, Size: size})
+		info, err := d.Info()
+		if err != nil || !info.Mode().IsRegular() || diskusage.FileDiskUsage(info) < discoverMinFile ||
+			env.Exclude.Match(p) || isCovered(p) {
+			return nil
 		}
+		mu.Lock()
+		files = append(files, Discovered{Path: p, Size: diskusage.FileDiskUsage(info), Kind: kind, MTime: info.ModTime()})
+		mu.Unlock()
+		return nil
 	}
-	sort.Slice(out, func(a, b int) bool { return out[a].Size > out[b].Size })
+
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil, nil
+	}
+	sem := make(chan struct{}, runtime.NumCPU())
+	var wg sync.WaitGroup
+	for _, e := range entries {
+		wg.Add(1)
+		go func(child string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			_ = filepath.WalkDir(child, visit)
+		}(filepath.Join(root, e.Name()))
+	}
+	wg.Wait()
+	return files, dirs
+}
+
+// measureDirs measures dirs in parallel and returns the sizes that reach min.
+func measureDirs(dirs []string, ex *Excluder, kind string, min int64) []Discovered {
+	var (
+		mu  sync.Mutex
+		out []Discovered
+		wg  sync.WaitGroup
+		sem = make(chan struct{}, runtime.NumCPU())
+	)
+	for _, d := range dirs {
+		wg.Add(1)
+		go func(dir string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			if size, _ := measureExcluding([]string{dir}, ex); size >= min {
+				mu.Lock()
+				out = append(out, Discovered{Path: dir, Size: size, Kind: kind, MTime: mtimeOf(dir)})
+				mu.Unlock()
+			}
+		}(d)
+	}
+	wg.Wait()
 	return out
 }
 
@@ -325,7 +604,7 @@ func mergeByApp(items []Item) []Item {
 	index := map[key]int{}
 	out := items[:0]
 	for _, it := range items {
-		if it.App == "" || it.Rule.Provider != "" || it.Rule.OlderThan > 0 {
+		if it.App == "" || it.Rule.Provider != "" || it.Rule.OlderThan > 0 || it.Rule.Action == ActionFiles {
 			out = append(out, it)
 			continue
 		}

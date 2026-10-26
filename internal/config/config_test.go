@@ -75,3 +75,44 @@ func TestDetected(t *testing.T) {
 		t.Error("empty value must not count")
 	}
 }
+
+func TestLoadClean(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string // empty: no file
+		want    []string
+		wantErr bool
+	}{
+		{name: "missing file"},
+		{name: "no clean section", content: "agent:\n  delete_requires_tty: true\n"},
+		{name: "patterns", content: "clean:\n  exclude:\n    - ~/Library/Caches/Google\n    - \"**/node_modules\"\n    - .git\n", want: []string{"~/Library/Caches/Google", "**/node_modules", ".git"}},
+		{name: "unknown key", content: "clean:\n  exclud: [a]\n", wantErr: true},
+		{name: "wrong type", content: "clean:\n  exclude: notalist\n", wantErr: true},
+		{name: "broken yaml", content: "clean: [\n", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tt.content != "" {
+				dir = writeConfig(t, tt.content)
+			}
+			got, err := LoadClean(dir)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if !reflect.DeepEqual(got.Exclude, tt.want) {
+				t.Errorf("exclude = %v, want %v", got.Exclude, tt.want)
+			}
+		})
+	}
+}
+
+func TestAgentAndCleanSectionsAreIndependent(t *testing.T) {
+	dir := writeConfig(t, "agent:\n  delete_requires_tty: false\nclean:\n  exclude: [.git]\n")
+	if a, err := LoadAgent(dir); err != nil || a.DeleteRequiresTTY {
+		t.Errorf("agent = %+v err %v", a, err)
+	}
+	if c, err := LoadClean(dir); err != nil || len(c.Exclude) != 1 {
+		t.Errorf("clean = %+v err %v", c, err)
+	}
+}

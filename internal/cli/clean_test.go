@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/syakuis/go-diskman/internal/cleanup"
 	"github.com/syakuis/go-diskman/internal/cli/cliutil"
 	"github.com/syakuis/go-diskman/internal/config"
 )
@@ -173,5 +174,50 @@ func TestHasAgentFlag(t *testing.T) {
 	}
 	if hasAgentFlag([]string{"--", "--agent"}) {
 		t.Error("flags after -- are not flags")
+	}
+}
+
+func writeCleanConfig(t *testing.T, content string) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	if err := os.MkdirAll(filepath.Join(dir, "diskman"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "diskman", "config.yaml"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLoadExclude(t *testing.T) {
+	isolate(t)
+	env := cleanup.DefaultEnv()
+	if err := loadExclude(&env); err != nil || !env.Exclude.Empty() {
+		t.Errorf("no config: err %v exclude %v", err, env.Exclude)
+	}
+
+	writeCleanConfig(t, "clean:\n  exclude: [\".git\", \"~/keep/**\"]\n")
+	env = cleanup.DefaultEnv()
+	if err := loadExclude(&env); err != nil || env.Exclude.Empty() || !env.Exclude.Match(env.Home+"/p/.git/x") {
+		t.Errorf("valid config: err %v", err)
+	}
+
+	for name, content := range map[string]string{
+		"bad pattern": "clean:\n  exclude: [\"relative/path\"]\n",
+		"unknown key": "clean:\n  exclud: [a]\n",
+	} {
+		writeCleanConfig(t, content)
+		env = cleanup.DefaultEnv()
+		if err := loadExclude(&env); err == nil {
+			t.Errorf("%s: want an error so deletion is blocked", name)
+		}
+	}
+}
+
+func TestBrokenExcludeConfigBlocksDeletion(t *testing.T) {
+	isolate(t)
+	writeCleanConfig(t, "clean:\n  exclude: [\"relative/path\"]\n")
+	if code, _ := exitCodeOf(t, "clean", "--yes", "--only", "trash"); code == cliutil.ExitOK {
+		t.Error("a config error must stop --yes from deleting")
 	}
 }

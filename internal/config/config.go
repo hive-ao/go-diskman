@@ -52,44 +52,44 @@ func (a Agent) Detected(getenv func(string) string) bool {
 	return false
 }
 
+// Clean holds the settings of `diskman clean`.
+//
+//	clean:
+//	  exclude:                       # never list, measure or delete these
+//	    - ~/Library/Caches/Google    # a path (everything beneath it is excluded too)
+//	    - "**/node_modules"          # ** = any number of folders
+//	    - .git                       # a bare name matches any folder or file with that name
+//	    - "*.keep"
+type Clean struct {
+	// Exclude lists glob patterns; their syntax is validated by cleanup.NewExcluder.
+	Exclude []string `yaml:"exclude"`
+}
+
+// LoadClean reads the clean section of dir/config.yaml. A missing file or
+// section yields no settings. Keys are validated strictly; on any error the
+// returned Clean is empty, so the caller must treat the error as "exclusions
+// unknown" and not delete anything.
+func LoadClean(dir string) (Clean, error) {
+	var c Clean
+	if _, err := loadSection(dir, "clean", &c); err != nil {
+		return Clean{}, err
+	}
+	return c, nil
+}
+
 // LoadAgent reads the agent section of dir/config.yaml. A missing file or
 // section yields DefaultAgent. Keys inside the section are validated
 // strictly: on any error the file is ignored entirely and DefaultAgent is
 // returned together with the error, so a typo can never loosen the guards.
 // Other top-level sections belong to other features and are not checked here.
 func LoadAgent(dir string) (Agent, error) {
-	path := filepath.Join(dir, FileName)
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return DefaultAgent(), nil
-	}
-	if err != nil {
-		return DefaultAgent(), fmt.Errorf("%s을 읽을 수 없습니다: %w", path, err)
-	}
-
-	var top map[string]yaml.Node
-	if err := yaml.Unmarshal(data, &top); err != nil {
-		return DefaultAgent(), fmt.Errorf("%s 형식 오류: %w", path, err)
-	}
-	node, ok := top["agent"]
-	if !ok {
-		return DefaultAgent(), nil
-	}
-
-	section, err := yaml.Marshal(&node)
-	if err != nil {
-		return DefaultAgent(), fmt.Errorf("%s의 agent 절 오류: %w", path, err)
-	}
 	raw := struct {
 		DetectEnv         *[]string `yaml:"detect_env"`
 		DeleteRequiresTTY *bool     `yaml:"delete_requires_tty"`
 	}{}
-	dec := yaml.NewDecoder(bytes.NewReader(section))
-	dec.KnownFields(true)
-	if err := dec.Decode(&raw); err != nil {
-		return DefaultAgent(), fmt.Errorf("%s의 agent 절 오류: %w", path, err)
+	if _, err := loadSection(dir, "agent", &raw); err != nil {
+		return DefaultAgent(), err
 	}
-
 	out := DefaultAgent()
 	if raw.DetectEnv != nil {
 		out.DetectEnv = *raw.DetectEnv
@@ -98,4 +98,37 @@ func LoadAgent(dir string) (Agent, error) {
 		out.DeleteRequiresTTY = *raw.DeleteRequiresTTY
 	}
 	return out, nil
+}
+
+// loadSection decodes the top-level key name of dir/config.yaml into into,
+// rejecting unknown keys inside the section. found is false (and into is
+// untouched) when the file or the section does not exist.
+func loadSection(dir, name string, into any) (found bool, err error) {
+	path := filepath.Join(dir, FileName)
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("%s을 읽을 수 없습니다: %w", path, err)
+	}
+
+	var top map[string]yaml.Node
+	if err := yaml.Unmarshal(data, &top); err != nil {
+		return false, fmt.Errorf("%s 형식 오류: %w", path, err)
+	}
+	node, ok := top[name]
+	if !ok {
+		return false, nil
+	}
+	section, err := yaml.Marshal(&node)
+	if err != nil {
+		return false, fmt.Errorf("%s의 %s 절 오류: %w", path, name, err)
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(section))
+	dec.KnownFields(true)
+	if err := dec.Decode(into); err != nil {
+		return false, fmt.Errorf("%s의 %s 절 오류: %w", path, name, err)
+	}
+	return true, nil
 }

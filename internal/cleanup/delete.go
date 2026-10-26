@@ -53,6 +53,18 @@ func Delete(item Item, env Env, providers map[string]Provider) Result {
 			problems = append(problems, fmt.Sprintf("%s: %v", p, err))
 			continue
 		}
+		if env.Exclude.Match(p) {
+			problems = append(problems, fmt.Sprintf("%s: 제외 설정에 해당", p))
+			continue
+		}
+		if r.Action == ActionFiles {
+			if err := fileStillEligible(r, p, cutoff, env); err != nil {
+				problems = append(problems, fmt.Sprintf("%s: %v", p, err))
+				continue
+			}
+			paths = append(paths, p)
+			continue
+		}
 		// older_than entries may have been written to since they were listed.
 		if r.OlderThan > 0 && (!ownedByMe(p) || !stale(p, cutoff)) {
 			problems = append(problems, fmt.Sprintf("%s: 목록을 만든 뒤 변경됨", p))
@@ -71,16 +83,24 @@ func Delete(item Item, env Env, providers map[string]Provider) Result {
 			res.Outcome, res.Reason = "skipped", "command가 비어 있음"
 			return res
 		}
+		// The command cleans its whole directory and cannot skip excluded entries.
+		if _, skipped := measureExcluding(paths, env.Exclude); skipped > 0 {
+			res.Outcome, res.Reason = "skipped", "제외 설정과 겹쳐 명령으로는 지울 수 없음"
+			return res
+		}
 		if out, err := exec.Command(r.Command[0], r.Command[1:]...).CombinedOutput(); err != nil {
 			problems = append(problems, fmt.Sprintf("%v: %s", err, strings.TrimSpace(string(out))))
 		}
 	} else {
 		for _, p := range paths {
 			var err error
-			if r.Action == ActionContents && r.OlderThan == 0 {
-				err = removeContents(p)
-			} else {
-				err = removeTree(p, deviceOf(p))
+			switch {
+			case r.Action == ActionFiles:
+				err = ignoreGone(os.Remove(p))
+			case r.Action == ActionContents && r.OlderThan == 0:
+				err = removeContents(p, env.Exclude)
+			default:
+				_, err = removeTree(p, deviceOf(p), env.Exclude)
 			}
 			if err != nil {
 				problems = append(problems, err.Error())
@@ -107,8 +127,9 @@ func deviceOf(p string) uint64 {
 	return 0
 }
 
-// removeContents deletes everything inside dir but keeps dir itself.
-func removeContents(dir string) error {
+// removeContents deletes everything inside dir but keeps dir itself and
+// the entries ex excludes.
+func removeContents(dir string, ex *Excluder) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
@@ -116,7 +137,7 @@ func removeContents(dir string) error {
 	dev := deviceOf(dir)
 	var firstErr error
 	for _, e := range entries {
-		if err := removeTree(filepath.Join(dir, e.Name()), dev); err != nil && firstErr == nil {
+		if _, err := removeTree(filepath.Join(dir, e.Name()), dev, ex); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
@@ -125,31 +146,41 @@ func removeContents(dir string) error {
 
 // removeTree deletes p without following symlinks (a link is removed, its
 // target is not) and without descending into another filesystem. Entries
-// that vanish or cannot be removed for permission reasons are skipped.
-func removeTree(p string, dev uint64) error {
+// that vanish or cannot be removed for permission reasons are skipped, and
+// so is everything ex excludes: kept reports that p still exists because
+// something inside it was left, so its parents must stay too.
+func removeTree(p string, dev uint64, ex *Excluder) (kept bool, err error) {
+	if ex.Match(p) {
+		return true, nil
+	}
 	info, err := os.Lstat(p)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil
+			return false, nil
 		}
-		return err
+		return false, err
 	}
 	if info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
-		return ignoreGone(os.Remove(p))
+		return false, ignoreGone(os.Remove(p))
 	}
 	if st, ok := info.Sys().(*syscall.Stat_t); ok && dev != 0 && uint64(st.Dev) != dev {
-		return nil // a mount point; never delete across filesystems
+		return true, nil // a mount point; never delete across filesystems
 	}
 	entries, err := os.ReadDir(p)
 	if err != nil {
-		return ignoreGone(err)
+		return false, ignoreGone(err)
 	}
 	for _, e := range entries {
-		if err := removeTree(filepath.Join(p, e.Name()), dev); err != nil {
-			return err
+		k, err := removeTree(filepath.Join(p, e.Name()), dev, ex)
+		if err != nil {
+			return true, err
 		}
+		kept = kept || k
 	}
-	return ignoreGone(os.Remove(p))
+	if kept {
+		return true, nil
+	}
+	return false, ignoreGone(os.Remove(p))
 }
 
 func ignoreGone(err error) error {

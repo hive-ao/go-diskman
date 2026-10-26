@@ -124,15 +124,33 @@ func validateRule(r Rule) error {
 	}
 	switch r.Action {
 	case ActionContents, ActionRemove:
+	case ActionFiles:
+		if len(r.NameGlob) == 0 {
+			return errors.New("action: files에는 name_glob이 필요함")
+		}
+		for _, g := range r.NameGlob {
+			if _, err := filepath.Match(g, ""); err != nil || g == "" {
+				return fmt.Errorf("name_glob %q가 올바르지 않음", g)
+			}
+		}
+		if r.OlderThan <= 0 {
+			return errors.New("action: files에는 older_than이 필요함")
+		}
+		if len(r.Marker) > 0 || len(r.Command) > 0 {
+			return errors.New("action: files에는 marker·command를 쓸 수 없음")
+		}
 	case ActionCommand:
 		if len(r.Command) == 0 {
 			return errors.New("action: command에는 command가 필요함")
 		}
 	default:
-		return fmt.Errorf("action은 contents|remove|command: %q", r.Action)
+		return fmt.Errorf("action은 contents|remove|command|files: %q", r.Action)
 	}
 	if len(r.Paths) == 0 {
 		return errors.New("paths가 없음")
+	}
+	if r.Action != ActionFiles && len(r.NameGlob) > 0 {
+		return errors.New("name_glob은 action: files에서만 씀")
 	}
 	return nil
 }

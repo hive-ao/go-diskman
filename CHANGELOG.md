@@ -2,6 +2,7 @@
 
 ## 2026-10-26
 
+- clean: 로그·임시 파일 찾기(`action: files` 규칙, 확장된 `--discover`)와 `clean.exclude` 제외 설정(폴더·파일 glob) 추가.
 - `diskman mem` 추가: 앱 단위 메모리 점유 조회(`phys_footprint`)와 프로세스 종료(`mem kill`), 종료 기록.
 - `mem`에 작업 디렉토리·CPU 활동량(`--sample`) 추가, AI용 Skill(`skills/diskman/SKILL.md`) 추가.
 - AI 에이전트 모드 `--agent` 추가: JSON 봉투·종료 코드 고정, 에이전트 모드에서 `clean` 삭제 거부, TTY 없는 삭제 거부 설정.

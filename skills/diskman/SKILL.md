@@ -44,7 +44,7 @@ macOS 전용. 세부 플래그는 `diskman <명령> --help`가 정본이다 — 
 - **삭제.** `clean --yes`는 어떤 조합으로도 거부(4)된다. `--agent`를 빼거나 환경 변수를 비워 우회하지 않는다 —
   삭제는 stdin이 터미널일 때만 되므로 Claude Code의 `!`로도 안 된다. **사용자가 Claude Code 밖의 일반 터미널에서** 실행한다.
 - `mem kill`: root(sudo) 실행, PID 0·음수·1, diskman 자신.
-- `~/.config/diskman/config.yaml`(`agent` 절)은 사용자 소유다. 읽어도 고치지 않는다.
+- `~/.config/diskman/config.yaml`(`agent` 절, `clean.exclude`)은 사용자 소유다. 읽어도 고치지 않는다. 제외하고 싶은 것이 있으면 사용자에게 `clean.exclude`에 적을 glob을 알려 준다.
 
 ## 삭제가 필요할 때
 
@@ -52,6 +52,7 @@ macOS 전용. 세부 플래그는 `diskman <명령> --help`가 정본이다 — 
 2. 용량 큰 순으로 무엇이 왜 지워도 되는지(`reason`) 보여 준다. `needs_manual_review: true`는 사람이 판단할 항목이다.
 3. `data.human_command`(safe 항목 전체)를 그대로 사용자에게 주고 **새 터미널에서 실행하라고** 한다. 일부만 원하면 `--only <ID,…>`로 줄인 명령을 만들어 준다.
 4. 스스로 실행하지 않는다. 지우기는 영구 삭제다.
+5. `--discover`의 `log`·`temp`·`dir` 후보는 **지울 후보가 아니라 단서**다. 무엇인지 모르는 파일이므로 지우라고 권하지 말고, 사용자에게 크기·위치·`mtime`을 보여 주고 판단을 맡긴다.
 
 ## 메모리를 정리할 때
 

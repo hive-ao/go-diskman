@@ -54,6 +54,16 @@
   reason: 버전별 데몬 로그(*.log)와 레지스트리. 거의 전부 로그
   regen: 데몬이 다시 뜰 때 새로 생성
 
+- id: gradle-daemon-logs
+  name: Gradle 데몬 로그(7일 이상)
+  group: safe
+  paths: [~/.gradle/daemon]
+  action: files
+  name_glob: ["daemon-*.out.log"]
+  older_than: 7d
+  reason: 데몬 표준 출력 로그. 1GB 넘게 자라기도 하고, 쓰는 버전 디렉토리 안에도 쌓인다
+  regen: 데몬이 다시 뜰 때 새 로그를 만든다
+
 - id: uv-cache
   name: uv 파이썬 패키지 캐시
   group: safe
@@ -139,6 +149,16 @@
   older_than: 7d
   reason: 앱이 남긴 로그. 7일 넘게 쓰이지 않은 항목만
   regen: 앱이 필요할 때 새로 기록
+
+- id: jetbrains-logs-old
+  name: JetBrains IDE 로그(7일 이상)
+  group: safe
+  paths: [~/Library/Logs/JetBrains]
+  action: files
+  name_glob: ["*.log", "*.log.[0-9]*"]
+  older_than: 7d
+  reason: IDE가 남긴 로그와 로테이션된 로그. 쓰는 IDE의 디렉토리 안에도 쌓인다
+  regen: IDE가 필요할 때 새로 기록
 
 - id: trash
   name: 휴지통
