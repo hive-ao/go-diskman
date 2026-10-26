@@ -27,7 +27,8 @@ func ItemSize(it cleanup.Item) string {
 	return FormatSize(it.Size)
 }
 
-type cleanItemJSON struct {
+// CleanItem is one cleanup candidate in JSON output.
+type CleanItem struct {
 	ID       string             `json:"id"`
 	Name     string             `json:"name"`
 	Group    cleanup.Group      `json:"group"`
@@ -40,6 +41,47 @@ type cleanItemJSON struct {
 	Note     string             `json:"note,omitempty"`
 	Reason   string             `json:"reason"`
 	Regen    string             `json:"regen"`
+	// NeedsManualReview marks items a person must judge (anything outside the safe group).
+	NeedsManualReview bool `json:"needs_manual_review,omitempty"`
+}
+
+// CleanListData is the JSON shape of the candidate list.
+type CleanListData struct {
+	Refilled int64       `json:"refilled"`
+	Items    []CleanItem `json:"items"`
+}
+
+// CleanList builds the JSON shape of the candidate list, safe items first.
+func CleanList(items []cleanup.Item, refilled int64) CleanListData {
+	out := CleanListData{Refilled: refilled, Items: []CleanItem{}}
+	for _, it := range SortByGroup(items) {
+		out.Items = append(out.Items, CleanItem{
+			ID: it.Rule.ID, Name: it.Rule.Name, Group: it.Rule.Group, Paths: it.Paths, Label: it.Label,
+			App: it.App, Size: it.Size, Estimate: it.Estimate, Status: it.Status, Note: it.Note,
+			Reason: it.Rule.Reason, Regen: it.Rule.Regen,
+			NeedsManualReview: it.Rule.Group != cleanup.GroupSafe,
+		})
+	}
+	return out
+}
+
+// RuleView is one rule in JSON output.
+type RuleView struct {
+	ID     string        `json:"id"`
+	Name   string        `json:"name"`
+	Group  cleanup.Group `json:"group"`
+	Source string        `json:"source"`
+	Reason string        `json:"reason"`
+	Regen  string        `json:"regen"`
+}
+
+// RuleViews builds the JSON shape of the merged rule catalog.
+func RuleViews(rules []cleanup.Rule) []RuleView {
+	out := make([]RuleView, 0, len(rules))
+	for _, r := range rules {
+		out = append(out, RuleView{ID: r.ID, Name: r.Name, Group: r.Group, Source: r.Source, Reason: r.Reason, Regen: r.Regen})
+	}
+	return out
 }
 
 // SortByGroup returns items with safe ones first, keeping order within a group.
@@ -62,17 +104,7 @@ func WriteCleanList(w io.Writer, format Format, items []cleanup.Item, refilled i
 	items = SortByGroup(items)
 	switch format {
 	case FormatJSON:
-		out := struct {
-			Refilled int64           `json:"refilled"`
-			Items    []cleanItemJSON `json:"items"`
-		}{Refilled: refilled, Items: []cleanItemJSON{}}
-		for _, it := range items {
-			out.Items = append(out.Items, cleanItemJSON{
-				ID: it.Rule.ID, Name: it.Rule.Name, Group: it.Rule.Group, Paths: it.Paths, Label: it.Label,
-				App: it.App, Size: it.Size, Estimate: it.Estimate, Status: it.Status, Note: it.Note,
-				Reason: it.Rule.Reason, Regen: it.Rule.Regen,
-			})
-		}
+		out := CleanList(items, refilled)
 		enc := json.NewEncoder(w)
 		enc.SetEscapeHTML(false)
 		enc.SetIndent("", "  ")
