@@ -65,6 +65,21 @@ diskman clean --yes --only go-build-cache,npm-cache   # 비대화형 삭제
   `internal/cleanup/rules/default.yaml`(빌드 시 포함). 형식은 [docs/design-clean.md](docs/design-clean.md).
 - 삭제 기록: `~/.local/state/diskman/clean-history.jsonl`.
 
+## 메모리 (`diskman mem`)
+
+```bash
+diskman mem                          # 시스템 메모리 + 앱별 점유(큰 순)
+diskman mem --top 20 --pids          # 앱 수, 앱 안의 PID까지
+diskman mem kill --app "Google Chrome" --dry-run   # 종료 대상만 확인
+diskman mem kill 41993 8130          # PID 종료 (확인 후)
+```
+
+- 점유는 Activity Monitor의 "메모리" 열과 같은 계열(`phys_footprint`)이라 공유 메모리를 중복 집계하지 않는다. `ps`의 RSS와 다르다.
+- 앱은 `.app` 번들 이름으로, 번들이 없으면 `argv[0]` 이름으로 묶는다.
+- `mem kill`: SIGTERM 후 5초 안에 끝나지 않으면 SIGKILL. `--app`은 앱 이름 완전 일치(대소문자 무시). 같은 사용자의 프로세스만
+  종료할 수 있고 root(sudo)로는 실행을 거부한다. 종료는 `~/.local/state/diskman/mem-history.jsonl`에 남는다.
+- macOS 전용. 설계는 [docs/design-mem.md](docs/design-mem.md).
+
 ## AI 에이전트 모드 (`--agent`)
 
 AI가 셸에서 호출할 수 있게 출력과 권한을 고정한다. 모든 명령에서 `--agent`를 붙이면 JSON 봉투 하나만 stdout에 나온다.
@@ -88,4 +103,4 @@ diskman --agent clean --yes --only trash   # 거부(종료 코드 4) + human_com
 - [docs/design.md](docs/design.md) — 트리 확장 알고리즘, sparse file 처리, 아키텍처
 - [docs/design-clean.md](docs/design-clean.md) — `clean`의 규칙 형식, 안전장치, 기본 규칙 목록
 - [docs/design-agent.md](docs/design-agent.md) — `--agent` 규약, 삭제 차단, 종료 기록
-- [docs/design-mem.md](docs/design-mem.md) — `mem` 조회·종료 설계 (구현 전)
+- [docs/design-mem.md](docs/design-mem.md) — `mem` 조회·종료 설계

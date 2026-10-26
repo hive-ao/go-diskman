@@ -63,6 +63,7 @@ func newRoot() (*cobra.Command, *state) {
 	cmd.Flags().BoolVar(&opts.noVolume, "no-volume", false, "전체 볼륨(df) 요약 생략")
 
 	cmd.AddCommand(newCleanCmd(st))
+	cmd.AddCommand(newMemCmd(st))
 	return cmd, st
 }
 
