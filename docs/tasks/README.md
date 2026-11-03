@@ -5,6 +5,7 @@
 - [ ] diskman clean 구현 ([20261023-clean.md](20261023-clean.md)) — 완료 21 · 남음 9, 「남은 일」 참고
 
 - [x] clean: 로그·임시 파일 찾기 ([20261026-clean-logs-temp.md](20261026-clean-logs-temp.md)) — 설계: [design-clean.md](../design-clean.md) 「로그·임시 파일」
+- [x] clean: 규칙에 없는 로그·임시 파일을 기본 목록에 표시, Gradle 워커·Google Drive 로그 규칙 ([20261103-clean-unruled.md](20261103-clean-unruled.md))
 
 ## AI 에이전트·메모리
 

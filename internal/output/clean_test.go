@@ -22,7 +22,7 @@ func cleanItems() []cleanup.Item {
 
 func TestWriteCleanListGroups(t *testing.T) {
 	var buf bytes.Buffer
-	if err := WriteCleanList(&buf, FormatHuman, cleanItems(), 0, "/h"); err != nil {
+	if err := WriteCleanList(&buf, FormatHuman, cleanItems(), 0, nil, "/h"); err != nil {
 		t.Fatal(err)
 	}
 	out := buf.String()
@@ -40,7 +40,7 @@ func TestWriteCleanListGroups(t *testing.T) {
 
 func TestWriteCleanListJSON(t *testing.T) {
 	var buf bytes.Buffer
-	if err := WriteCleanList(&buf, FormatJSON, cleanItems(), 5, "/h"); err != nil {
+	if err := WriteCleanList(&buf, FormatJSON, cleanItems(), 5, nil, "/h"); err != nil {
 		t.Fatal(err)
 	}
 	var got struct {
@@ -56,5 +56,52 @@ func TestWriteCleanListJSON(t *testing.T) {
 	}
 	if got.Refilled != 5 || len(got.Items) != 2 || got.Items[0].ID != "pnpm-store" {
 		t.Errorf("json = %+v, want refilled 5 and safe item first", got)
+	}
+}
+
+func unruledItems(n int) []cleanup.Discovered {
+	var out []cleanup.Discovered
+	for i := range n {
+		out = append(out, cleanup.Discovered{Path: "/h/logs/f" + string(rune('a'+i)) + ".log", Size: int64(i+1) << 20, Kind: cleanup.KindLog})
+	}
+	return out
+}
+
+func TestWriteCleanListShowsUnruled(t *testing.T) {
+	var buf bytes.Buffer
+	if err := WriteCleanList(&buf, FormatHuman, cleanItems(), 0, unruledItems(2), "/h"); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "규칙에 없는 로그·임시 파일 2개") || !strings.Contains(out, "~/logs/fb.log") {
+		t.Errorf("unruled section missing:\n%s", out)
+	}
+	if strings.Index(out, "~/logs/fb.log") > strings.Index(out, "~/logs/fa.log") {
+		t.Errorf("unruled entries must be largest first:\n%s", out)
+	}
+}
+
+func TestWriteUnruledCapsAndHints(t *testing.T) {
+	var buf bytes.Buffer
+	WriteUnruled(&buf, unruledItems(unruledShown+3), "/h")
+	out := buf.String()
+	if !strings.Contains(out, "외 3개") || !strings.Contains(out, "diskman clean --discover") {
+		t.Errorf("capped list must point to --discover:\n%s", out)
+	}
+
+	buf.Reset()
+	WriteUnruled(&buf, nil, "/h")
+	if buf.Len() != 0 {
+		t.Errorf("no unruled candidates must print nothing, got %q", buf.String())
+	}
+}
+
+func TestCleanListJSONHasUnruledArray(t *testing.T) {
+	b, err := json.Marshal(CleanList(cleanItems(), 0, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"unruled":[]`) {
+		t.Errorf("unruled must be an empty array, not null: %s", b)
 	}
 }

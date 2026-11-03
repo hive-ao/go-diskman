@@ -395,3 +395,24 @@ func TestDiscoverSkipsCoveredAndCapsPerKind(t *testing.T) {
 		t.Errorf("reported %d logs, want the cap %d", logs, discoverPerKind)
 	}
 }
+
+func TestDiscoverLogsTempLeavesOutCaches(t *testing.T) {
+	env := testEnv(t)
+	mkfile(t, filepath.Join(env.Home, "Library", "Caches", "someapp", "blob"), discoverMinSize+4096)
+	mkfile(t, filepath.Join(env.Home, "proj", "server.log"), discoverMinFile+4096)
+
+	found := DiscoverLogsTemp(env, nil)
+
+	var log bool
+	for _, d := range found {
+		if d.Kind == KindCache {
+			t.Errorf("%s: cache directories are not part of DiscoverLogsTemp", d.Path)
+		}
+		if d.Path == filepath.Join(env.Home, "proj", "server.log") {
+			log = true
+		}
+	}
+	if !log {
+		t.Errorf("found = %+v, want proj/server.log", found)
+	}
+}

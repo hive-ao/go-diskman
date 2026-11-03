@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -83,5 +84,16 @@ func TestChecklistConfirmFlow(t *testing.T) {
 func TestChecklistQuitCancels(t *testing.T) {
 	if m := press(testModel(), "q"); m.done {
 		t.Error("q must cancel without confirming")
+	}
+}
+
+func TestChecklistShowsNote(t *testing.T) {
+	m := testModel()
+	if strings.Contains(m.View(), "종료하면 목록을") {
+		t.Error("no note must print no note line")
+	}
+	m.note = "규칙에 없는 로그·임시 파일 2개 · 3.0MB (참고용, 삭제 대상 아님)"
+	if !strings.Contains(m.View(), m.note) {
+		t.Errorf("view must show the note:\n%s", m.View())
 	}
 }

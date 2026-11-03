@@ -60,15 +60,16 @@ diskman clean --yes --only go-build-cache,npm-cache   # 비대화형 삭제
 | `--only <ids>` | 대상 규칙 ID |
 | `--yes` | 확인 없이 삭제. `--only` 필수 |
 | `--rules` | 병합된 규칙 목록 |
-| `--discover` | 규칙에 없는 큰 캐시 후보 |
+| `--discover` | 규칙에 없는 큰 캐시·로그·임시 파일 후보 전체 |
 
 - 삭제는 휴지통이 아니라 **영구 삭제**다. 지우기 전에 한 번 더 확인한다.
 - 실행 중인 프로세스가 파일을 열고 있는 항목은 선택할 수 없다.
 - 규칙 추가: 이 맥에서만 쓸 규칙은 `~/.config/diskman/rules.yaml`, 검증된 규칙은
   `internal/cleanup/rules/default.yaml`(빌드 시 포함). 형식은 [docs/design-clean.md](docs/design-clean.md).
 - 삭제 기록: `~/.local/state/diskman/clean-history.jsonl`.
-- 로그·임시 파일: `action: files` 규칙이 이름 패턴과 나이로 고른 **개별 파일**만 지운다(`gradle-daemon-logs`, `jetbrains-logs-old`).
-  `--discover`는 규칙에 없는 로그(`*.log`, `hs_err_pid*`, `*.hprof`…)·임시 파일(`*.tmp`, `*.swp`, `*.bak`…)·`tmp`/`log` 폴더를 종류별로
+- 로그·임시 파일: `action: files` 규칙이 이름 패턴과 나이로 고른 **개별 파일**만 지운다(`gradle-daemon-logs`, `gradle-worker-classpath`,
+  `jetbrains-logs-old`, `google-drive-logs-old`). 기본 목록 아래에 「규칙에 없는 로그·임시 파일」을 참고용으로 상위 10개까지 보여 준다
+  (체크리스트에서는 한 줄 요약, 종료 뒤 목록). 선택·삭제 대상이 아니다. `--discover`는 규칙에 없는 로그(`*.log`, `hs_err_pid*`, `*.hprof`…)·임시 파일(`*.tmp`, `*.swp`, `*.bak`…)·`tmp`/`log` 폴더를 종류별로
   보여 준다. 찾아서 보여 주기만 하며 지우는 것은 규칙으로 만든 것뿐이다.
 - 제외: `~/.config/diskman/config.yaml`의 `clean.exclude`에 폴더·파일 glob을 적으면 후보·크기·삭제·discover 어디에도 나오지 않는다.
 

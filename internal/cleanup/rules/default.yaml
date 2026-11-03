@@ -64,6 +64,16 @@
   reason: 데몬 표준 출력 로그. 1GB 넘게 자라기도 하고, 쓰는 버전 디렉토리 안에도 쌓인다
   regen: 데몬이 다시 뜰 때 새 로그를 만든다
 
+- id: gradle-worker-classpath
+  name: Gradle 워커 임시 파일(7일 이상)
+  group: safe
+  paths: [~/.gradle/.tmp]
+  action: files
+  name_glob: ["gradle-worker-classpath*txt"]
+  older_than: 7d
+  reason: Gradle이 워커 프로세스를 띄울 때 클래스패스를 넘기려고 만드는 임시 파일. 워커가 끝나면 쓰지 않는데 남아 수천 개씩 쌓인다
+  regen: 워커를 띄울 때마다 새로 만든다
+
 - id: uv-cache
   name: uv 파이썬 패키지 캐시
   group: safe
@@ -149,6 +159,16 @@
   older_than: 7d
   reason: 앱이 남긴 로그. 7일 넘게 쓰이지 않은 항목만
   regen: 앱이 필요할 때 새로 기록
+
+- id: google-drive-logs-old
+  name: Google Drive 로그(7일 이상)
+  group: safe
+  paths: ["~/Library/Application Support/Google/DriveFS/Logs"]
+  action: files
+  name_glob: ["drive_fs_*.txt", "parent_*.txt", "finder_ext_*.txt", "startup_trace_*.json", "structured_log_*_zip*"]
+  older_than: 7d
+  reason: Google Drive가 로테이션해 남긴 진단 로그(번호가 붙은 것만). 동기화 파일·계정 설정은 DriveFS의 다른 폴더에 있다
+  regen: Drive가 실행되며 새 로그를 기록한다. 지운 기간의 진단 기록은 사라진다
 
 - id: jetbrains-logs-old
   name: JetBrains IDE 로그(7일 이상)

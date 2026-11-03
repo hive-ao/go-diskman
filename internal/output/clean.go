@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 
 	"github.com/syakuis/go-diskman/internal/cleanup"
@@ -49,11 +50,19 @@ type CleanItem struct {
 type CleanListData struct {
 	Refilled int64       `json:"refilled"`
 	Items    []CleanItem `json:"items"`
+	// Unruled lists log and temporary candidates no rule covers. They are
+	// for reference only: nothing in it can be selected or deleted.
+	Unruled []cleanup.Discovered `json:"unruled"`
 }
 
 // CleanList builds the JSON shape of the candidate list, safe items first.
-func CleanList(items []cleanup.Item, refilled int64) CleanListData {
-	out := CleanListData{Refilled: refilled, Items: []CleanItem{}}
+// unruled is the reference list of log and temporary candidates no rule
+// covers.
+func CleanList(items []cleanup.Item, refilled int64, unruled []cleanup.Discovered) CleanListData {
+	if unruled == nil {
+		unruled = []cleanup.Discovered{}
+	}
+	out := CleanListData{Refilled: refilled, Items: []CleanItem{}, Unruled: unruled}
 	for _, it := range SortByGroup(items) {
 		out.Items = append(out.Items, CleanItem{
 			ID: it.Rule.ID, Name: it.Rule.Name, Group: it.Rule.Group, Paths: it.Paths, Label: it.Label,
@@ -97,14 +106,15 @@ func SortByGroup(items []cleanup.Item) []cleanup.Item {
 	return out
 }
 
-// WriteCleanList renders cleanup candidates grouped safe-then-review.
+// WriteCleanList renders cleanup candidates grouped safe-then-review,
+// followed by the unruled log and temporary candidates for reference.
 // refilled is the space that came back since the last cleanup; home
 // shortens paths to "~".
-func WriteCleanList(w io.Writer, format Format, items []cleanup.Item, refilled int64, home string) error {
+func WriteCleanList(w io.Writer, format Format, items []cleanup.Item, refilled int64, unruled []cleanup.Discovered, home string) error {
 	items = SortByGroup(items)
 	switch format {
 	case FormatJSON:
-		out := CleanList(items, refilled)
+		out := CleanList(items, refilled, unruled)
 		enc := json.NewEncoder(w)
 		enc.SetEscapeHTML(false)
 		enc.SetIndent("", "  ")
@@ -127,7 +137,59 @@ func WriteCleanList(w io.Writer, format Format, items []cleanup.Item, refilled i
 		}
 		fmt.Fprintln(w, strings.TrimRight(line, " "))
 	}
+	WriteUnruled(w, unruled, home)
 	return nil
+}
+
+// unruledShown caps how many unruled candidates the clean list prints;
+// `diskman clean --discover` shows them all.
+const unruledShown = 10
+
+// UnruledSummary is the one-line count and total of the unruled
+// candidates, or "" when there are none.
+func UnruledSummary(unruled []cleanup.Discovered) string {
+	if len(unruled) == 0 {
+		return ""
+	}
+	var total int64
+	for _, d := range unruled {
+		total += d.Size
+	}
+	return fmt.Sprintf("규칙에 없는 로그·임시 파일 %d개 · %s (참고용, 삭제 대상 아님)", len(unruled), FormatSize(total))
+}
+
+// WriteUnruled prints the reference section of log and temporary
+// candidates no rule covers, largest first. They cannot be selected or
+// deleted by clean; the person checks them and deletes by hand, or adds a
+// rule or an exclusion. Nothing is printed when there are none.
+func WriteUnruled(w io.Writer, unruled []cleanup.Discovered, home string) {
+	if len(unruled) == 0 {
+		return
+	}
+	sorted := append([]cleanup.Discovered(nil), unruled...)
+	sort.SliceStable(sorted, func(a, b int) bool { return sorted[a].Size > sorted[b].Size })
+
+	fmt.Fprintf(w, "\n %s\n", UnruledSummary(unruled))
+	for i, d := range sorted {
+		if i == unruledShown {
+			fmt.Fprintf(w, "  … 외 %d개 — 전체: diskman clean --discover\n", len(sorted)-unruledShown)
+			break
+		}
+		when := ""
+		if !d.MTime.IsZero() {
+			when = d.MTime.Format("2006-01-02")
+		}
+		line := fmt.Sprintf("  %-14s %-60s %12s   %s", kindTitle(d.Kind), Printable(shortHome(d.Path, home)), FormatSize(d.Size), when)
+		fmt.Fprintln(w, strings.TrimRight(line, " "))
+	}
+	fmt.Fprintln(w, "  직접 확인하고 지우거나, 규칙(rules.yaml)·제외(clean.exclude)를 추가하세요.")
+}
+
+func shortHome(p, home string) string {
+	if rest, ok := strings.CutPrefix(p, home+"/"); ok {
+		return "~/" + rest
+	}
+	return p
 }
 
 // CleanHeader is the summary line shown above the candidate list.
@@ -191,10 +253,7 @@ func WriteDiscovered(w io.Writer, found []cleanup.Discovered, home string) {
 			kind = d.Kind
 			fmt.Fprintf(w, "\n %s\n", kindTitle(kind))
 		}
-		p := d.Path
-		if rest, ok := strings.CutPrefix(p, home+"/"); ok {
-			p = "~/" + rest
-		}
+		p := shortHome(d.Path, home)
 		when := ""
 		if !d.MTime.IsZero() {
 			when = d.MTime.Format("2006-01-02")

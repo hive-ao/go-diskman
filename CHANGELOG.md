@@ -2,6 +2,7 @@
 
 ## 2026-11-03
 
+- clean: 기본 목록에 「규칙에 없는 로그·임시 파일」 참고 절(JSON `unruled`) 추가, 규칙 `gradle-worker-classpath`·`google-drive-logs-old` 추가.
 - 처리 중 진행 표시 추가: 스캔 스피너(파일 수·크기·경과 시간·현재 경로), `clean` 후보 찾기 스피너와 삭제 진행 바. stderr 터미널에서만, `--agent`에서는 끔.
 
 ## 2026-10-26
