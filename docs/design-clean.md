@@ -268,6 +268,8 @@ stale:
 |---|---|---|---|
 | `gradle-daemon-logs` | safe | `~/.gradle/daemon/*/daemon-*.out.log` 7일 이상 | 위 표 |
 | `jetbrains-logs-old` | safe | `~/Library/Logs/JetBrains/*` 아래 `*.log`·`*.log.[0-9]*` 7일 이상 | IDE 로그. 로테이션되어 쌓임 |
+| `gradle-worker-classpath` | safe | `~/.gradle/.tmp`의 `gradle-worker-classpath*txt` 7일 이상 | 워커를 띄울 때 클래스패스를 넘기는 임시 파일. 끝나도 남아 이 맥에서 5천 개·142MB (2026-11-03) |
+| `google-drive-logs-old` | safe | DriveFS `Logs`의 번호 붙은 로테이션 로그(`drive_fs_*.txt`·`parent_*.txt`·`finder_ext_*.txt`·`startup_trace_*.json`·`structured_log_*_zip*`) 7일 이상 | 지금 쓰는 로그(`drive_fs.txt` 등 번호 없는 것)는 패턴에서 빠진다. 이 맥에서 약 120MB (2026-11-03) |
 | `rotated-logs-home` | — | 만들지 않는다 | 홈 전체의 `*.log.N`을 규칙으로 잡으면 프로젝트 데이터와 구분할 근거가 없다. discover로 보고만 한다 |
 
 `gradle-daemon-old`는 그대로 둔다(안 쓰는 버전 디렉토리 통째 삭제). 겹치는 경로는 기존 "같은 범위 중복 제거"가 상위 항목만 남긴다.
@@ -289,6 +291,17 @@ stale:
 - 각 후보는 `path`·`size`·`kind`·마지막 수정(`mtime`)을 가진다. 크기순 정렬, 종류별 상위 20개만 표시한다(내 결정). 최상위 항목을 병렬로 순회한다(이 맥에서 홈 약 20만 항목, 추가 시간 약 1.5초).
 - 홈 순회는 한 번만 한다(`AGENTS.md`의 1회 방문 규칙). 사용 중 판정·삭제 경로는 이 기능에 없다.
 - 프로세스가 스스로 정한 이름에 제어 문자가 있을 수 있으므로 사람용 출력에서 제거한다(`output.printable`).
+
+### 기본 목록에 참고 절로 표시 (내 결정)
+
+`--discover`를 따로 돌리지 않으면 규칙에 없는 로그가 보이지 않아 "로그를 안 찾는다"로 읽혔다(2026-11-03). 그래서 `diskman clean`
+기본 목록에도 discover의 `log`·`temp`·`dir` 결과(`cleanup.DiscoverLogsTemp`, 캐시 종류는 뺀다)를 **참고 절**로 붙인다.
+
+- human 목록: 후보 아래 「규칙에 없는 로그·임시 파일 N개 · 합계 (참고용, 삭제 대상 아님)」과 크기순 상위 10개, 넘치면 `--discover` 안내.
+- 체크리스트: 선택 줄 위에 한 줄 요약만, 종료(취소·삭제) 뒤 목록을 출력한다. 체크리스트 항목이 아니므로 선택할 수 없다.
+- JSON·`--agent`: `unruled` 배열(없으면 `[]`). 필드 추가라 호환된다.
+- `--only`·`--yes`에서는 찾지 않는다(대상을 좁힌 실행이고 삭제 경로에 순회 비용을 더하지 않는다).
+- 삭제 경로는 바뀌지 않는다. 참고 절의 파일을 지우려면 사람이 직접 지우거나 규칙을 쓴다.
 
 ### 해법 3 — 하지 않는 것 (비목표)
 

@@ -378,6 +378,17 @@ var (
 // least 100MB, found below the home directory, /private/tmp and
 // /private/var/tmp. Excluded paths are not looked at.
 func Discover(env Env, items []Item) []Discovered {
+	return discover(env, items, true)
+}
+
+// DiscoverLogsTemp is Discover without the cache directories: only log and
+// temporary files and tmp/log directories. `diskman clean` shows these
+// beside the rule candidates so that logs no rule covers are not hidden.
+func DiscoverLogsTemp(env Env, items []Item) []Discovered {
+	return discover(env, items, false)
+}
+
+func discover(env Env, items []Item, withCaches bool) []Discovered {
 	covered := map[string]bool{}
 	for _, it := range items {
 		for _, p := range it.Paths {
@@ -401,13 +412,16 @@ func Discover(env Env, items []Item) []Discovered {
 		return false
 	}
 
-	var cacheDirs []string
-	for _, c := range discoverCacheDirs(env) {
-		if !env.Exclude.Match(c) && !isCovered(c) && !coversInside(c) {
-			cacheDirs = append(cacheDirs, c)
+	var out []Discovered
+	if withCaches {
+		var cacheDirs []string
+		for _, c := range discoverCacheDirs(env) {
+			if !env.Exclude.Match(c) && !isCovered(c) && !coversInside(c) {
+				cacheDirs = append(cacheDirs, c)
+			}
 		}
+		out = measureDirs(cacheDirs, env.Exclude, KindCache, discoverMinSize)
 	}
-	out := measureDirs(cacheDirs, env.Exclude, KindCache, discoverMinSize)
 
 	var dirs []string
 	for _, root := range discoverRoots(env) {

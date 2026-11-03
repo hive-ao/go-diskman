@@ -27,6 +27,7 @@ type model struct {
 	height   int
 	refilled int64
 	home     string
+	note     string // read-only line under the list (unruled logs and temp files)
 
 	confirming bool
 	done       bool // user confirmed deletion
@@ -35,10 +36,11 @@ type model struct {
 // Select shows the checklist and returns the items the user confirmed for
 // deletion. ok is false when the user cancelled. Safe items start
 // selected, review items unselected; items that are not ready cannot be
-// selected.
-func Select(items []cleanup.Item, refilled int64, home string) ([]cleanup.Item, bool, error) {
+// selected. note, when not empty, is shown under the list as information
+// only.
+func Select(items []cleanup.Item, refilled int64, home, note string) ([]cleanup.Item, bool, error) {
 	items = output.SortByGroup(items)
-	m := model{items: items, selected: make([]bool, len(items)), refilled: refilled, home: home, height: 24}
+	m := model{items: items, selected: make([]bool, len(items)), refilled: refilled, home: home, note: note, height: 24}
 	for i, it := range items {
 		m.selected[i] = it.Rule.Group == cleanup.GroupSafe && it.Status == cleanup.StatusReady
 	}
@@ -159,6 +161,9 @@ func (m model) View() string {
 
 	if len(m.items) == 0 {
 		b.WriteString("\n지울 후보가 없습니다. q 종료\n")
+		if m.note != "" {
+			fmt.Fprintf(&b, "%s%s — 종료하면 목록을 보여 줍니다%s\n", dim, m.note, reset)
+		}
 		return b.String()
 	}
 
@@ -202,6 +207,9 @@ func (m model) View() string {
 	fmt.Fprintf(&b, "%s지우면: %s%s\n", dim, it.Rule.Regen, reset)
 	if it.Note != "" && it.Status == cleanup.StatusReady {
 		fmt.Fprintf(&b, "%s참고: %s%s\n", dim, it.Note, reset)
+	}
+	if m.note != "" {
+		fmt.Fprintf(&b, "\n%s%s — 종료하면 목록을 보여 줍니다%s", dim, m.note, reset)
 	}
 	fmt.Fprintf(&b, "\n선택 %d개 · %s   ↑↓ 이동 · space 선택 · a 그룹 전체 · enter 삭제 · q 취소\n",
 		len(m.chosen()), output.FormatSize(m.chosenSize()))

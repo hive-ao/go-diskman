@@ -140,27 +140,39 @@ func runClean(cmd *cobra.Command, opts cleanOptions, st *state) error {
 		return deleteItems(out, items, env, providers, showProgress)
 	}
 
+	// Logs and temp files no rule covers are shown beside the candidates
+	// for reference; --only narrows to chosen rules, so they are left out.
+	var unruled []cleanup.Discovered
+	if len(opts.only) == 0 {
+		line := progress.Start(os.Stderr, showProgress, waitLine("규칙에 없는 로그·임시 파일 찾는 중"))
+		unruled = cleanup.DiscoverLogsTemp(env, items)
+		line.Stop()
+	}
+
 	if st.agent {
 		return cliutil.WriteOK(out, struct {
 			output.CleanListData
 			HumanCommand string `json:"human_command"`
-		}{output.CleanList(items, refilled), humanDeleteCommand(safeReadyIDs(items))}, st.warnings)
+		}{output.CleanList(items, refilled, unruled), humanDeleteCommand(safeReadyIDs(items))}, st.warnings)
 	}
 
 	interactive := isatty.IsTerminal(os.Stdout.Fd()) && isatty.IsTerminal(os.Stdin.Fd())
 	if opts.dryRun || opts.format != "human" || !interactive {
-		return output.WriteCleanList(out, output.Format(opts.format), items, refilled, env.Home)
+		return output.WriteCleanList(out, output.Format(opts.format), items, refilled, unruled, env.Home)
 	}
 
-	selected, ok, err := tui.Select(items, refilled, env.Home)
+	selected, ok, err := tui.Select(items, refilled, env.Home, output.UnruledSummary(unruled))
 	if err != nil {
 		return err
 	}
 	if !ok || len(selected) == 0 {
 		fmt.Fprintln(out, "취소했습니다. 아무것도 지우지 않았습니다.")
+		output.WriteUnruled(out, unruled, env.Home)
 		return nil
 	}
-	return deleteItems(out, selected, env, providers, showProgress)
+	err = deleteItems(out, selected, env, providers, showProgress)
+	output.WriteUnruled(out, unruled, env.Home)
+	return err
 }
 
 // filterByID keeps items whose rule ID is in ids; an unknown ID is an error.
