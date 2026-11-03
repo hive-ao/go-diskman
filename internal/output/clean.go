@@ -199,6 +199,6 @@ func WriteDiscovered(w io.Writer, found []cleanup.Discovered, home string) {
 		if !d.MTime.IsZero() {
 			when = d.MTime.Format("2006-01-02")
 		}
-		fmt.Fprintf(w, "  %10s  %-10s  %s\n", FormatSize(d.Size), when, printable(p))
+		fmt.Fprintf(w, "  %10s  %-10s  %s\n", FormatSize(d.Size), when, Printable(p))
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mattn/go-isatty"
@@ -17,6 +19,7 @@ import (
 	"github.com/syakuis/go-diskman/internal/cli/cliutil"
 	"github.com/syakuis/go-diskman/internal/config"
 	"github.com/syakuis/go-diskman/internal/output"
+	"github.com/syakuis/go-diskman/internal/progress"
 	"github.com/syakuis/go-diskman/internal/tui"
 )
 
@@ -97,16 +100,21 @@ func runClean(cmd *cobra.Command, opts cleanOptions, st *state) error {
 		return nil
 	}
 
+	showProgress := progress.Enabled(os.Stderr, st.agent)
 	providers := cleanup.DefaultProviders()
+	line := progress.Start(os.Stderr, showProgress, waitLine("후보 찾는 중"))
 	items, skipped := cleanup.Collect(rules, env, providers)
+	openFiles, lsofErr := cleanup.OpenFiles()
+	cleanup.MarkInUse(items, openFiles, lsofErr)
+	line.Stop()
 	for _, s := range skipped {
 		st.warn(errOut, "건너뜀: %s", s)
 	}
-	openFiles, lsofErr := cleanup.OpenFiles()
-	cleanup.MarkInUse(items, openFiles, lsofErr)
 
 	if opts.discover {
+		line := progress.Start(os.Stderr, showProgress, waitLine("규칙에 없는 큰 디렉토리 찾는 중"))
 		found := cleanup.Discover(env, items)
+		line.Stop()
 		if st.agent {
 			if found == nil {
 				found = []cleanup.Discovered{}
@@ -129,7 +137,7 @@ func runClean(cmd *cobra.Command, opts cleanOptions, st *state) error {
 	refilled := cleanup.Refilled(last, items)
 
 	if opts.yes {
-		return deleteItems(out, items, env, providers)
+		return deleteItems(out, items, env, providers, showProgress)
 	}
 
 	if st.agent {
@@ -152,7 +160,7 @@ func runClean(cmd *cobra.Command, opts cleanOptions, st *state) error {
 		fmt.Fprintln(out, "취소했습니다. 아무것도 지우지 않았습니다.")
 		return nil
 	}
-	return deleteItems(out, selected, env, providers)
+	return deleteItems(out, selected, env, providers, showProgress)
 }
 
 // filterByID keeps items whose rule ID is in ids; an unknown ID is an error.
@@ -182,9 +190,21 @@ func filterByID(items []cleanup.Item, ids []string) ([]cleanup.Item, error) {
 
 // deleteItems re-checks which items are in use right before deleting,
 // deletes the ready ones, prints the results and appends them to history.
-func deleteItems(w io.Writer, items []cleanup.Item, env cleanup.Env, providers map[string]cleanup.Provider) error {
+// With showProgress a bar on stderr replaces the per-item "삭제 중" lines.
+func deleteItems(w io.Writer, items []cleanup.Item, env cleanup.Env, providers map[string]cleanup.Provider, showProgress bool) error {
 	openFiles, lsofErr := cleanup.OpenFiles()
 	cleanup.MarkInUse(items, openFiles, lsofErr)
+
+	bar := &deleteBar{}
+	for _, it := range items {
+		if it.Status == cleanup.StatusReady {
+			bar.items++
+			bar.total += it.Size
+		}
+	}
+	env.OnRemoved = func(n int64) { bar.current.Add(n) }
+	line := progress.Start(os.Stderr, showProgress, bar.render)
+	defer line.Stop()
 
 	run := cleanup.Run{Time: time.Now()}
 	for _, it := range items {
@@ -192,12 +212,17 @@ func deleteItems(w io.Writer, items []cleanup.Item, env cleanup.Env, providers m
 		if it.Status != cleanup.StatusReady {
 			res = cleanup.Result{ID: it.Rule.ID, Paths: it.Paths, Outcome: "skipped", Reason: it.Note}
 		} else {
-			fmt.Fprintf(w, "  삭제 중: %s ...\n", it.Rule.Name)
+			if !showProgress {
+				fmt.Fprintf(w, "  삭제 중: %s ...\n", it.Rule.Name)
+			}
+			bar.begin(it)
 			res = cleanup.Delete(it, env, providers)
+			bar.finish(it)
 		}
 		run.Results = append(run.Results, res)
 		run.Total += res.Freed
 	}
+	line.Stop()
 
 	output.WriteCleanResults(w, run.Results)
 	if err := cleanup.AppendHistory(env, run); err != nil {
@@ -266,4 +291,54 @@ func loadExclude(env *cleanup.Env) error {
 	}
 	env.Exclude = ex
 	return nil
+}
+
+// waitLine renders a spinner with label and the time spent so far, for
+// steps whose amount of work is not known in advance.
+func waitLine(label string) progress.Render {
+	return func(f progress.Frame) string {
+		return fmt.Sprintf("%s %s · %s", f.Spinner, label, progress.Elapsed(f.Elapsed))
+	}
+}
+
+// deleteBar tracks deletion for the progress bar. Its measure is the listed
+// size of the ready items: a finished item counts in full, and the item
+// being deleted counts what OnRemoved reported so far, capped at its size,
+// so the bar never runs backwards or past 100%.
+type deleteBar struct {
+	items int
+	total int64
+
+	mu        sync.Mutex
+	doneItems int
+	doneBytes int64
+	size      int64  // listed size of the item being deleted
+	name      string // its rule name
+	current   atomic.Int64
+}
+
+func (b *deleteBar) begin(it cleanup.Item) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.size, b.name = it.Size, it.Rule.Name
+	b.current.Store(0)
+}
+
+func (b *deleteBar) finish(it cleanup.Item) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.doneItems++
+	b.doneBytes += it.Size
+	b.size, b.name = 0, ""
+	b.current.Store(0)
+}
+
+func (b *deleteBar) render(f progress.Frame) string {
+	b.mu.Lock()
+	done := b.doneBytes + min(b.current.Load(), b.size)
+	doneItems, name := b.doneItems, b.name
+	b.mu.Unlock()
+	return fmt.Sprintf("%s %d/%d · %s/%s · %s",
+		progress.Bar(done, b.total, 20), doneItems, b.items,
+		output.FormatSize(done), output.FormatSize(b.total), name)
 }

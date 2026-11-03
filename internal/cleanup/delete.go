@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/syakuis/go-diskman/internal/diskusage"
 )
 
 // Result records what deleting one item did.
@@ -96,11 +98,11 @@ func Delete(item Item, env Env, providers map[string]Provider) Result {
 			var err error
 			switch {
 			case r.Action == ActionFiles:
-				err = ignoreGone(os.Remove(p))
+				err = removeFile(p, env)
 			case r.Action == ActionContents && r.OlderThan == 0:
-				err = removeContents(p, env.Exclude)
+				err = removeContents(p, env)
 			default:
-				_, err = removeTree(p, deviceOf(p), env.Exclude)
+				_, err = removeTree(p, deviceOf(p), env)
 			}
 			if err != nil {
 				problems = append(problems, err.Error())
@@ -128,8 +130,8 @@ func deviceOf(p string) uint64 {
 }
 
 // removeContents deletes everything inside dir but keeps dir itself and
-// the entries ex excludes.
-func removeContents(dir string, ex *Excluder) error {
+// the entries env excludes.
+func removeContents(dir string, env Env) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
@@ -137,7 +139,7 @@ func removeContents(dir string, ex *Excluder) error {
 	dev := deviceOf(dir)
 	var firstErr error
 	for _, e := range entries {
-		if _, err := removeTree(filepath.Join(dir, e.Name()), dev, ex); err != nil && firstErr == nil {
+		if _, err := removeTree(filepath.Join(dir, e.Name()), dev, env); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
@@ -147,10 +149,10 @@ func removeContents(dir string, ex *Excluder) error {
 // removeTree deletes p without following symlinks (a link is removed, its
 // target is not) and without descending into another filesystem. Entries
 // that vanish or cannot be removed for permission reasons are skipped, and
-// so is everything ex excludes: kept reports that p still exists because
+// so is everything env excludes: kept reports that p still exists because
 // something inside it was left, so its parents must stay too.
-func removeTree(p string, dev uint64, ex *Excluder) (kept bool, err error) {
-	if ex.Match(p) {
+func removeTree(p string, dev uint64, env Env) (kept bool, err error) {
+	if env.Exclude.Match(p) {
 		return true, nil
 	}
 	info, err := os.Lstat(p)
@@ -161,7 +163,7 @@ func removeTree(p string, dev uint64, ex *Excluder) (kept bool, err error) {
 		return false, err
 	}
 	if info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
-		return false, ignoreGone(os.Remove(p))
+		return false, removeEntry(p, info, env)
 	}
 	if st, ok := info.Sys().(*syscall.Stat_t); ok && dev != 0 && uint64(st.Dev) != dev {
 		return true, nil // a mount point; never delete across filesystems
@@ -171,7 +173,7 @@ func removeTree(p string, dev uint64, ex *Excluder) (kept bool, err error) {
 		return false, ignoreGone(err)
 	}
 	for _, e := range entries {
-		k, err := removeTree(filepath.Join(p, e.Name()), dev, ex)
+		k, err := removeTree(filepath.Join(p, e.Name()), dev, env)
 		if err != nil {
 			return true, err
 		}
@@ -181,6 +183,28 @@ func removeTree(p string, dev uint64, ex *Excluder) (kept bool, err error) {
 		return true, nil
 	}
 	return false, ignoreGone(os.Remove(p))
+}
+
+// removeFile removes the single file or link p and reports its size to
+// env.OnRemoved.
+func removeFile(p string, env Env) error {
+	info, err := os.Lstat(p)
+	if err != nil {
+		return ignoreGone(err)
+	}
+	return removeEntry(p, info, env)
+}
+
+// removeEntry removes the non-directory p, whose Lstat is info, and
+// reports its disk usage to env.OnRemoved once it is gone.
+func removeEntry(p string, info os.FileInfo, env Env) error {
+	if err := os.Remove(p); err != nil {
+		return ignoreGone(err)
+	}
+	if env.OnRemoved != nil {
+		env.OnRemoved(diskusage.FileDiskUsage(info))
+	}
+	return nil
 }
 
 func ignoreGone(err error) error {
