@@ -87,11 +87,11 @@ func footprint(p memusage.Process) string {
 	return size(*p.Footprint)
 }
 
-// printable replaces control characters with "?". Process names, argv[0]
+// Printable replaces control characters with "?". Process names, argv[0]
 // and working directories are set by the processes themselves, so they may
 // carry terminal escape sequences; JSON output is escaped already, but text
 // written to a terminal must not be.
-func printable(s string) string {
+func Printable(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return '?'
@@ -101,7 +101,7 @@ func printable(s string) string {
 }
 
 func clip(s string, n int) string {
-	s = printable(s)
+	s = Printable(s)
 	r := []rune(s)
 	if len(r) <= n {
 		return s

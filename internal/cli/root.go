@@ -15,6 +15,7 @@ import (
 	"github.com/syakuis/go-diskman/internal/cli/cliutil"
 	"github.com/syakuis/go-diskman/internal/diskusage"
 	"github.com/syakuis/go-diskman/internal/output"
+	"github.com/syakuis/go-diskman/internal/progress"
 )
 
 type rootOptions struct {
@@ -96,7 +97,10 @@ func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 		Threshold:   opts.threshold,
 		TopN:        opts.topN,
 		Concurrency: opts.concurrency,
+		Progress:    &diskusage.Progress{},
 	}
+	line := progress.Start(os.Stderr, progress.Enabled(os.Stderr, st.agent), scanLine(treeOpts.Progress))
+	defer line.Stop()
 
 	var trees []*diskusage.Node
 	volumes := map[int64]diskusage.VolumeInfo{}
@@ -120,6 +124,8 @@ func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 		trees = append(trees, tree)
 	}
 
+	line.Stop()
+
 	volumeList := make([]diskusage.VolumeInfo, 0, len(volumes))
 	for _, v := range volumes {
 		volumeList = append(volumeList, v)
@@ -130,4 +136,14 @@ func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 		return cliutil.WriteOK(cmd.OutOrStdout(), result, st.warnings)
 	}
 	return output.Write(cmd.OutOrStdout(), output.Format(opts.format), result)
+}
+
+// scanLine renders the status line shown while BuildTree runs, e.g.
+// "⠋ 스캔 중 128,402개 · 41.2GB · 12s · ~/Library/Caches/...".
+func scanLine(p *diskusage.Progress) progress.Render {
+	return func(f progress.Frame) string {
+		prefix := fmt.Sprintf("%s 스캔 중 %s개 · %s · %s · ",
+			f.Spinner, progress.Count(p.Files()), output.FormatSize(p.Bytes()), progress.Elapsed(f.Elapsed))
+		return progress.WithPath(prefix, p.Dir(), f.Width)
+	}
 }

@@ -106,3 +106,25 @@ func TestCheckPathRejectsMountPoint(t *testing.T) {
 		t.Error("a mount point must never be a deletion target")
 	}
 }
+
+func TestDeleteReportsRemovedBytes(t *testing.T) {
+	for _, action := range []Action{ActionContents, ActionRemove} {
+		t.Run(string(action), func(t *testing.T) {
+			env := testEnv(t)
+			dir := filepath.Join(env.Home, ".cache", "tool")
+			mkfile(t, filepath.Join(dir, "a", "b"), 8192)
+			mkfile(t, filepath.Join(dir, "c"), 40960)
+			var reported int64
+			env.OnRemoved = func(n int64) { reported += n }
+
+			res := Delete(Item{Rule: &Rule{ID: "tool", Action: action}, Paths: []string{dir}}, env, nil)
+
+			if res.Outcome != "ok" || reported <= 0 {
+				t.Fatalf("result = %+v, reported = %d, want ok with bytes reported", res, reported)
+			}
+			if reported != res.Freed {
+				t.Errorf("reported %d bytes, want Freed %d", reported, res.Freed)
+			}
+		})
+	}
+}

@@ -387,6 +387,18 @@ clean:
     macOS 여유 공간에는 늦게 반영될 수 있다. 화면에 "Docker 회수분은 macOS에 늦게 반영될 수 있음"을 표시한다.
     VM 디스크 축소 단계는 넣지 않는다.
 
+## 진행 표시
+
+`diskman`의 진행 표시(`docs/design.md` 「진행 표시」)와 같은 규칙으로 stderr에만, 터미널이고 `--agent`가 아닐 때만 그린다.
+
+- **후보 찾기·`--discover`**: 일의 양을 미리 모르므로 스피너와 경과 시간만(`⠋ 후보 찾는 중 · 8s`).
+- **삭제**: 진행 바 `[██████████████░░░░░░]  70% 7/10 · 3.1GB/4.4GB · <항목 이름>`. 분모는 삭제할(ready) 항목의 목록 크기 합이다.
+  - 끝난 항목은 목록 크기만큼, 지우는 중인 항목은 `Env.OnRemoved`가 알린 지운 파일 크기만큼(그 항목 크기까지) 센다. 그래서 바는
+    뒤로 가거나 100%를 넘지 않는다. 실제 회수 크기는 지금처럼 결과와 기록이 담당한다.
+  - `command`·provider 항목은 파일 단위 보고가 없어 끝날 때 한 번에 오른다.
+  - 바가 켜져 있으면 `삭제 중: ...` 줄은 생략한다. 꺼져 있으면(파이프·리다이렉트) 지금처럼 항목마다 한 줄 쓴다.
+- `cleanup`은 화면을 모른다 — `Env.OnRemoved(bytes)` 콜백만 노출하고 nil이면 무시한다.
+
 ## 기록
 
 - 위치: `$XDG_STATE_HOME/diskman/clean-history.jsonl` (없으면 `~/.local/state/diskman/`).
@@ -444,9 +456,10 @@ internal/cleanup/        규칙 로드·병합, 후보 수집, 안전장치, 삭
 internal/cli/clean.go    clean 서브커맨드, 플래그
 internal/tui/            체크리스트 화면
 internal/output/clean.go --dry-run / json / 결과 렌더링
+internal/progress/       후보 찾기 스피너·삭제 진행 바 (stderr)
 ```
 
-의존 방향: `cli → cleanup, tui, output` / `cleanup → diskusage` / `tui → cleanup, output`. `cleanup`은 화면을
+의존 방향: `cli → cleanup, tui, output, progress` / `progress → output` / `cleanup → diskusage` / `tui → cleanup, output`. `cleanup`은 화면을
 모른다.
 
 ## 결정한 것 (내 결정 — 사용자 확인 전)

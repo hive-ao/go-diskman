@@ -12,10 +12,11 @@
 cmd/main.go
     └─ internal/cli   (Cobra 루트 커맨드, 플래그 파싱)
           ├─ internal/diskusage  (스캔 + 트리 확장 + 볼륨 조회)
-          └─ internal/output     (human 트리 렌더링 / JSON 인코딩)
+          ├─ internal/output     (human 트리 렌더링 / JSON 인코딩)
+          └─ internal/progress   (처리 중 stderr 한 줄 표시)
 ```
 
-의존 방향은 `cli → diskusage, output`, `output → diskusage`다. `diskusage`는 어느 쪽도
+의존 방향은 `cli → diskusage, output, progress`, `output → diskusage`, `progress → output`다. `diskusage`는 어느 쪽도
 참조하지 않는 순수 도메인 패키지다.
 
 ## 핵심 알고리즘 — 단일 순회 + 표시 필터
@@ -113,6 +114,21 @@ $ stat -f "%N dev=%d" / /System /System/Volumes/Data /System/Volumes/VM
 `ScanChildren`은 디렉토리의 직계 자식마다 고루틴을 띄워 `DirSize`를 병렬로 계산한다.
 동시 실행 수는 세마포어로 제한하며 기본값은 `runtime.NumCPU() * 4` — 디스크 I/O 대기가
 섞인 작업이라 CPU 코어 수보다 넉넉하게 잡는다.
+
+## 진행 표시
+
+스캔하는 동안 stderr에 한 줄을 100ms마다 다시 그린다: `⠋ 스캔 중 128,402개 · 41.2GB · 12s · ...Caches/go-build`.
+
+- **stderr가 터미널이고 `--agent`가 아닐 때만** 그린다(`progress.Enabled`). stdout은 건드리지 않으므로 `--format json`·파이프
+  출력은 그대로이고, 결과를 쓰기 전에 줄을 지운다(`Line.Stop`).
+- **%는 내지 않는다.** 스캔 전에는 전체 크기를 모른다. df 사용량을 분모로 한 근사치는 하드링크·권한 거부·마운트 경계 때문에
+  어긋나 오해를 산다.
+- **순회 코드는 화면을 모른다.** `TreeOptions.Progress`(`diskusage.Progress`)의 원자 카운터(파일 수·바이트·최근 디렉토리)만
+  올리고, 그리기는 `internal/progress`의 타이머 고루틴이 카운터를 읽어 한다. 파일마다 화면을 쓰지 않으므로 단일 순회 비용에
+  끼어들지 않는다. nil이면 아무것도 세지 않는다.
+- 경로는 터미널 폭에 맞춰 **앞을 자르고 끝을 남긴다**(깊은 이름이 위치를 더 잘 말한다). 생략 표시는 ASCII `...`다 — `…`는 East Asian
+  ambiguous 문자라 한국어 로케일에서 폭 2로 계산돼 줄이 넘친다. 경로의 제어 문자는 `output.Printable`로 지운다.
+- 그리기는 `\r` + 줄 지우기로 직접 한다. bubbletea는 화면 전체를 잡으므로 한 줄 표시에 쓰지 않는다.
 
 ## 출력 형식
 

@@ -38,6 +38,9 @@ type TreeOptions struct {
 	// Concurrency caps how many of root's direct children are scanned in
 	// parallel; a value <= 0 defaults to four times the CPU count.
 	Concurrency int
+	// Progress, when set, is updated as files are counted so a caller can
+	// show how far the scan has got. It does not change the result.
+	Progress *Progress
 }
 
 // DefaultTreeOptions returns the options used when a caller does not
@@ -80,7 +83,7 @@ func BuildTree(root string, opts TreeOptions) (*Node, error) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			child := scanEntry(root, item, opts.MaxDepth-1, mounts)
+			child := scanEntry(root, item, opts.MaxDepth-1, mounts, opts.Progress)
 
 			mu.Lock()
 			node.Children = append(node.Children, child)
@@ -98,7 +101,7 @@ func BuildTree(root string, opts TreeOptions) (*Node, error) {
 // Directories are fully walked (via buildSubtree) so their Size is exact
 // regardless of childMaxDepth; childMaxDepth only limits how many further
 // levels are materialized as tree nodes.
-func scanEntry(parentPath string, item fs.DirEntry, childMaxDepth int, mounts map[string]bool) *Node {
+func scanEntry(parentPath string, item fs.DirEntry, childMaxDepth int, mounts map[string]bool, prog *Progress) *Node {
 	path := filepath.Join(parentPath, item.Name())
 
 	if item.Type()&fs.ModeSymlink != 0 {
@@ -109,12 +112,13 @@ func scanEntry(parentPath string, item fs.DirEntry, childMaxDepth int, mounts ma
 		if info, err := item.Info(); err == nil {
 			size = diskUsage(info)
 		}
+		prog.addFile(size)
 		return &Node{Name: item.Name(), Path: path, Size: size}
 	}
 
 	// On a walk error buildSubtree still returns the sizes counted so far;
 	// keep them rather than reporting the directory as 0B.
-	node, _ := buildSubtree(path, item.Name(), childMaxDepth, mounts)
+	node, _ := buildSubtree(path, item.Name(), childMaxDepth, mounts, prog)
 	return node
 }
 
@@ -124,9 +128,10 @@ func scanEntry(parentPath string, item fs.DirEntry, childMaxDepth int, mounts ma
 // materialized ancestor, so every node's Size stays exact. mounts (from
 // mountPoints) is used to stop at filesystem boundaries that a device-ID
 // comparison alone cannot see — see mounts_darwin.go.
-func buildSubtree(path, name string, maxDepth int, mounts map[string]bool) (*Node, error) {
+func buildSubtree(path, name string, maxDepth int, mounts map[string]bool, prog *Progress) (*Node, error) {
 	root := &Node{Name: name, Path: path, IsDir: true}
 	index := map[string]*Node{path: root}
+	prog.enter(path)
 
 	var rootDev uint64
 	var haveRootDev bool
@@ -170,6 +175,7 @@ func buildSubtree(path, name string, maxDepth int, mounts map[string]bool) (*Nod
 					return filepath.SkipDir // crossed onto a different volume
 				}
 			}
+			prog.enter(p)
 			if rel, relErr := filepath.Rel(path, p); relErr == nil {
 				depth := strings.Count(rel, string(filepath.Separator)) + 1
 				if depth <= maxDepth {
@@ -184,6 +190,7 @@ func buildSubtree(path, name string, maxDepth int, mounts map[string]bool) (*Nod
 		}
 
 		size := diskUsage(info)
+		prog.addFile(size)
 
 		for anc := filepath.Dir(p); ; anc = filepath.Dir(anc) {
 			if n, ok := index[anc]; ok {

@@ -9,3 +9,7 @@
 ## AI 에이전트·메모리
 
 - [x] AI 에이전트 모드(`--agent`) + 메모리(`mem`) + Skill ([20261026-agent-mem.md](20261026-agent-mem.md)) — 설계: [design-agent.md](../design-agent.md), [design-mem.md](../design-mem.md)
+
+## 화면
+
+- [ ] 처리 중 진행 표시 — 스캔 스피너·clean 삭제 바 ([20261103-progress.md](20261103-progress.md)) — 터미널 확인 남음
