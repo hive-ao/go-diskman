@@ -4,10 +4,16 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 
+	"github.com/syakuis/go-diskman/internal/allow"
 	"github.com/syakuis/go-diskman/internal/cli/cliutil"
 	"github.com/syakuis/go-diskman/internal/memusage"
 )
@@ -136,5 +142,75 @@ func TestMemKillWithoutTerminalNeedsYes(t *testing.T) {
 	sys, _ := memusage.NewSystem()
 	if p, err := sys.Process(child.Process.Pid); err != nil || p.Zombie {
 		t.Error("child must be untouched")
+	}
+}
+
+func startSleep(t *testing.T) *exec.Cmd {
+	t.Helper()
+	child := exec.Command("sleep", "60")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
+	return child
+}
+
+func useAllowFile(t *testing.T, content string) {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "allow.yaml")
+	if content != "" {
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv(allow.EnvFile, p)
+}
+
+// Agent-mode kill is closed unless the allow file lists "mem kill"; the
+// test's own sleep child must survive the refusal.
+func TestMemKillAgentNotAllowedByDefault(t *testing.T) {
+	isolate(t)
+	if os.Geteuid() == 0 {
+		t.Skip("root kill is refused before the allow list")
+	}
+	useAllowFile(t, "")
+	child := startSleep(t)
+	pid := strconv.Itoa(child.Process.Pid)
+	cmd := NewRootCmd()
+	cmd.SetArgs([]string{"--agent", "mem", "kill", pid})
+	err := cmd.Execute()
+	e, ok := errors.AsType[*cliutil.Error](err)
+	if !ok || e.Code != cliutil.CodeNotAllowed || cliutil.ExitCode(err) != cliutil.ExitRefused {
+		t.Fatalf("err = %v, want not_allowed", err)
+	}
+	if want := "diskman mem kill " + pid; e.HumanCommand != want {
+		t.Errorf("human command = %q, want %q", e.HumanCommand, want)
+	}
+	if !strings.Contains(e.Message, "mem kill") || !strings.Contains(e.Message, "allow.yaml") {
+		t.Errorf("message must say how to allow: %s", e.Message)
+	}
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	sys, _ := memusage.NewSystem()
+	if p, err := sys.Process(child.Process.Pid); err != nil || p.Zombie {
+		t.Error("child must be untouched")
+	}
+}
+
+func TestMemKillAgentAllowed(t *testing.T) {
+	isolate(t)
+	if os.Geteuid() == 0 {
+		t.Skip("root kill is refused before the allow list")
+	}
+	if runtime.GOOS != "darwin" {
+		t.Skip("mem is macOS only")
+	}
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	useAllowFile(t, "diskman:\n  - mem kill\n")
+	child := startSleep(t)
+	code, out := exitCodeOf(t, "--agent", "mem", "kill", strconv.Itoa(child.Process.Pid))
+	if code != cliutil.ExitOK {
+		t.Fatalf("exit %d\n%s", code, out)
 	}
 }

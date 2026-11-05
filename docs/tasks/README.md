@@ -15,3 +15,7 @@
 ## 화면
 
 - [ ] 처리 중 진행 표시 — 스캔 스피너·clean 삭제 바 ([20261103-progress.md](20261103-progress.md)) — 터미널 확인 남음
+
+## 허용 목록·MCP
+
+- [x] `--agent` `mem kill` 허용 목록 (사람 결정 2026-11-04·05) — 설계: [design-agent.md](../design-agent.md) 「`mem kill` 허용 목록」, MCP: `hive-ao/go-mcp-server` `services/diskman-mcp`

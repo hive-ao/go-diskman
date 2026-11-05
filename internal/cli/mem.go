@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/syakuis/go-diskman/internal/allow"
+
 	"github.com/spf13/cobra"
 	"github.com/syakuis/go-diskman/internal/cleanup"
 	"github.com/syakuis/go-diskman/internal/cli/cliutil"
@@ -126,6 +128,11 @@ func runKill(cmd *cobra.Command, args []string, opts killOptions, st *state) err
 		if err := refuseRootKill(os.Geteuid()); err != nil {
 			return err
 		}
+		if st.agent {
+			if err := gateAgentKill(args, opts); err != nil {
+				return err
+			}
+		}
 	}
 
 	sys, err := memusage.NewSystem()
@@ -225,6 +232,33 @@ func killFailure(results []memusage.Result) *cliutil.Error {
 		return &cliutil.Error{Code: cliutil.CodeFailed, Message: "종료하지 못했습니다"}
 	}
 	return &cliutil.Error{Code: cliutil.CodePartial, Message: fmt.Sprintf("%d개 중 %d개만 종료했습니다", len(results), ok)}
+}
+
+// gateAgentKill closes mem kill in agent mode unless a person listed it in
+// the shared allow file (human decision 2026-11-04: irreversible commands,
+// existing ones included, are closed by default and opened only by
+// configuration). A person at a terminal is not gated.
+func gateAgentKill(args []string, opts killOptions) error {
+	err := allow.Check("mem kill", "종료한 프로세스와 그 작업 상태는 되돌릴 수 없습니다")
+	if err == nil {
+		return nil
+	}
+	if na, ok := errors.AsType[*allow.NotAllowedError](err); ok {
+		return &cliutil.Error{Code: cliutil.CodeNotAllowed, Message: na.Error(), HumanCommand: humanKillCommand(args, opts)}
+	}
+	return &cliutil.Error{Code: cliutil.CodeFailed, Message: err.Error()}
+}
+
+// humanKillCommand is the command a person can run instead.
+func humanKillCommand(args []string, opts killOptions) string {
+	cmd := "diskman mem kill"
+	if opts.app != "" {
+		cmd += " --app " + shellQuote(opts.app)
+	}
+	for _, a := range args {
+		cmd += " " + shellQuote(a)
+	}
+	return cmd
 }
 
 // refuseRootKill rejects running as root so the OS permission boundary is

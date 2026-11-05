@@ -37,13 +37,14 @@ macOS 전용. 세부 플래그는 `diskman <명령> --help`가 정본이다 — 
 | 1 | `failed` | 실행 실패(예: 앱 이름 불일치, 전부 종료 실패) |
 | 2 | `usage` | 인자 오류(PID 1 이하 등) |
 | 3 | `partial` | 일부만 성공 — `data.results`에 대상별 결과 |
-| 4 | `refused` | 에이전트 모드에서 거부 — `human_command`를 사용자에게 전한다 |
+| 4 | `refused`·`not_allowed` | 에이전트 모드에서 거부(`not_allowed`는 허용 목록에 없음) — `human_command`를 사용자에게 전한다 |
 
 ## 항상 거부되는 것
 
 - **삭제.** `clean --yes`는 어떤 조합으로도 거부(4)된다. `--agent`를 빼거나 환경 변수를 비워 우회하지 않는다 —
   삭제는 stdin이 터미널일 때만 되므로 Claude Code의 `!`로도 안 된다. **사용자가 Claude Code 밖의 일반 터미널에서** 실행한다.
 - `mem kill`: root(sudo) 실행, PID 0·음수·1, diskman 자신.
+- `mem kill`(`--dry-run` 제외)은 사람이 `~/.config/hive-cli/allow.yaml`의 `diskman:` 목록에 `mem kill`을 넣었을 때만 실행된다. 없으면 `not_allowed`(4)로 끝난다 — `human_command`를 사용자에게 주고, 허용 목록 파일은 고치지 않는다.
 - `~/.config/diskman/config.yaml`(`agent` 절, `clean.exclude`)은 사용자 소유다. 읽어도 고치지 않는다. 제외하고 싶은 것이 있으면 사용자에게 `clean.exclude`에 적을 glob을 알려 준다.
 
 ## 삭제가 필요할 때
