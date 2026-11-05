@@ -97,7 +97,7 @@ diskman mem kill 41993 8130          # PID 종료 (확인 후)
 - 점유는 Activity Monitor의 "메모리" 열과 같은 계열(`phys_footprint`)이라 공유 메모리를 중복 집계하지 않는다. `ps`의 RSS와 다르다.
 - 점유가 "쓰는 중"인지는 OS가 알려 주지 않는다. `--sample`의 CPU 증가량이 0에 가까우면 유휴로 표시하는 것은 추정이다.
 - 앱은 `.app` 번들 이름으로, 번들이 없으면 `argv[0]` 이름으로 묶는다.
-- `mem kill`: SIGTERM 후 5초 안에 끝나지 않으면 SIGKILL. `--app`은 앱 이름 완전 일치(대소문자 무시). 같은 사용자의 프로세스만
+- `mem kill`: `--agent`(AI 호출)에서는 `~/.config/hive-cli/allow.yaml`의 `diskman:` 목록에 `mem kill`이 있어야 실행된다(되돌릴 수 없는 작업이라 기본으로 막힘). 터미널에서 직접 쓰는 것은 그대로다. SIGTERM 후 5초 안에 끝나지 않으면 SIGKILL. `--app`은 앱 이름 완전 일치(대소문자 무시). 같은 사용자의 프로세스만
   종료할 수 있고 root(sudo)로는 실행을 거부한다. 종료는 `~/.local/state/diskman/mem-history.jsonl`에 남는다.
 - macOS 전용. 설계는 [docs/design-mem.md](docs/design-mem.md).
 
