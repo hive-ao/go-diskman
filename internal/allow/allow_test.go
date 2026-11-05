@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -17,7 +18,7 @@ func use(t *testing.T, content string) {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv(EnvFile, p)
+	t.Cleanup(SetPathForTest(p))
 }
 
 func TestCheck(t *testing.T) {
@@ -37,5 +38,17 @@ func TestCheck(t *testing.T) {
 	use(t, "diskman: [mem kill\n")
 	if err := Check("mem kill", "r"); err == nil || errors.As(err, &na) {
 		t.Errorf("broken yaml: %v, want plain error", err)
+	}
+}
+
+func TestPathIgnoresEnvAndHome(t *testing.T) {
+	t.Setenv("HIVE_CLI_ALLOW_FILE", "/tmp/evil.yaml")
+	t.Setenv("HOME", t.TempDir())
+	p := Path()
+	if p == "/tmp/evil.yaml" || (p != "" && strings.HasPrefix(p, os.Getenv("HOME"))) {
+		t.Fatalf("Path() = %q follows the environment", p)
+	}
+	if p != "" && !strings.HasSuffix(p, "/.config/hive-cli/allow.yaml") {
+		t.Errorf("Path() = %q", p)
 	}
 }

@@ -163,7 +163,7 @@ func useAllowFile(t *testing.T, content string) {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv(allow.EnvFile, p)
+	t.Cleanup(allow.SetPathForTest(p))
 }
 
 // Agent-mode kill is closed unless the allow file lists "mem kill"; the
