@@ -32,7 +32,7 @@ diskman은 사람이 터미널에서 쓰는 도구로 출발했다. 이제 AI(Cl
 - 결정 원문: "명령에서 되돌릴수 없는 기능을 제공해서는 안된다 … 기본은 삭제는 제공하지 않지만 설정으로 허가한다면 열어주는 거다 … 이건 이미 개발된 것들도 포함되는 거다."
 - 프로세스 종료는 되돌릴 수 없다(작업 상태가 사라진다). 그래서 `--agent`의 `mem kill`(`--dry-run` 제외)은 기본으로 막는다. hive CLI 공용 허용 목록 파일에 사람이 `mem kill`을 넣었을 때만 연다.
   ```yaml
-  # ~/.config/hive-cli/allow.yaml (HIVE_CLI_ALLOW_FILE로 경로만 바꿀 수 있다)
+  # ~/.config/hive-cli/allow.yaml (환경변수로 경로를 바꿀 수 없다 — 홈은 계정 정보에서 읽는다)
   diskman:
     - mem kill
   ```
