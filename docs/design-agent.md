@@ -10,7 +10,7 @@ diskman은 사람이 터미널에서 쓰는 도구로 출발했다. 이제 AI(Cl
 | | AI가 직접 실행 | 사람만 실행 (AI는 명령을 안내) |
 |---|---|---|
 | 조회 | 디스크 트리, 볼륨, clean 후보·규칙·discover, 메모리 현황·프로세스 | |
-| 종료 | 프로세스 종료(`mem kill`) — 허용 목록 없음, OS 권한이 한계 | |
+| 종료 | 프로세스 종료(`mem kill`) — 공용 허용 목록(`~/.config/hive-cli/allow.yaml`)에 `mem kill`이 있을 때만. 대상 PID 보호 목록은 없고 OS 권한이 한계 | 허용 목록에 없을 때의 `mem kill` |
 | 삭제 | | `clean`의 모든 삭제 (safe·review·stale·command·provider) |
 
 ## 목표
@@ -24,8 +24,23 @@ diskman은 사람이 터미널에서 쓰는 도구로 출발했다. 이제 AI(Cl
 ## 비목표
 
 - AI에게 삭제 권한을 주지 않는다. `--yes`·`--only`·`--agent` 어떤 조합으로도 AI가 삭제를 실행하는 길을 만들지 않는다.
-- 프로세스 종료에 허용·보호 목록을 두지 않는다(사용자 결정). 막는 것은 OS 권한이고, 권한 상승(`sudo`)은 하지 않는다.
-- MCP 서버는 만들지 않는다. 셸 호출 + Skill로 충분하다.
+- 종료 **대상**(앱·PID)에 허용·보호 목록을 두지 않는다(사용자 결정). 막는 것은 OS 권한이고, 권한 상승(`sudo`)은 하지 않는다.
+- ~~MCP 서버는 만들지 않는다.~~ 사람 결정(2026-11-05 "go-diskman go-sysman 도 mcp 가 필요하다")으로 바뀌었다. MCP(`hive-ao/go-mcp-server` `services/diskman-mcp`)는 이 저장소 밖에 두고 `diskman --agent`를 부른다. 이 저장소는 콘솔 도구로 그대로 남는다.
+
+### `mem kill` 허용 목록 (사람 결정 2026-11-04)
+
+- 결정 원문: "명령에서 되돌릴수 없는 기능을 제공해서는 안된다 … 기본은 삭제는 제공하지 않지만 설정으로 허가한다면 열어주는 거다 … 이건 이미 개발된 것들도 포함되는 거다."
+- 프로세스 종료는 되돌릴 수 없다(작업 상태가 사라진다). 그래서 `--agent`의 `mem kill`(`--dry-run` 제외)은 기본으로 막는다. hive CLI 공용 허용 목록 파일에 사람이 `mem kill`을 넣었을 때만 연다.
+  ```yaml
+  # ~/.config/hive-cli/allow.yaml (HIVE_CLI_ALLOW_FILE로 경로만 바꿀 수 있다)
+  diskman:
+    - mem kill
+  ```
+- 막히면 `not_allowed`(종료 코드 4, `refused`와 같다)로 끝나고, `human_command`에 사람이 직접 칠 명령을 넣는다.
+- 파일이 없으면 막힌다. 읽지 못하거나 YAML이 깨졌으면 `failed`로 끝나고 아무것도 열지 않는다. 환경 변수나 플래그로는 열 수 없다.
+- 사람이 터미널에서 쓰는 `mem kill`은 이 허용 목록과 상관없이 지금처럼 확인을 거쳐 실행된다.
+- 파일 형식은 go-platform-cli `pkg/guard`와 같다. 하지만 그 비공개 모듈에 의존하지 않고 `internal/allow`에서 직접 읽는다.
+- `clean` 삭제는 지금처럼 에이전트 모드에서 늘 거부한다. 허용 목록으로도 열지 않는다(「삭제 차단 방식」).
 
 ## 실패로 보는 것 (anti-goals)
 
@@ -79,7 +94,7 @@ diskman은 사람이 터미널에서 쓰는 도구로 출발했다. 이제 AI(Cl
 | `diskman clean` | **목록만**(`--dry-run`과 같다). 후보마다 `human_command` 안내 포함 |
 | `diskman clean --rules`·`--discover` | 읽기 전용이라 허용 |
 | `diskman clean --yes`·`--only`로 삭제 | **거부(4)**. `error.human_command`에 사람이 실행할 명령을 담는다 |
-| `diskman mem …` | 조회·종료 허용([design-mem.md](design-mem.md)) |
+| `diskman mem …` | 조회 허용, 종료는 허용 목록에 `mem kill`이 있을 때만([design-mem.md](design-mem.md)) |
 
 ### `clean`의 에이전트 모드 계약 (내 결정)
 

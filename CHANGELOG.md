@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-05
+
+- `--agent`의 `mem kill`을 기본으로 막고, 공용 허용 목록(`~/.config/hive-cli/allow.yaml`의 `diskman: [mem kill]`)으로만 연다. 막히면 `not_allowed`(4). 터미널에서 직접 쓰는 것은 그대로.
+
 ## 2026-11-03
 
 - clean: 기본 목록에 「규칙에 없는 로그·임시 파일」 참고 절(JSON `unruled`) 추가, 규칙 `gradle-worker-classpath`·`google-drive-logs-old` 추가.

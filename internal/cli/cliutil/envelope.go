@@ -23,6 +23,10 @@ const (
 	CodeFailed Code = "failed"
 	// CodePartial is an action where only some targets succeeded.
 	CodePartial Code = "partial"
+	// CodeNotAllowed is an irreversible action agent mode performs only when
+	// a person listed it in the shared allow file (~/.config/hive-cli/allow.yaml).
+	// Same code as the other hive CLIs; exit code as refused.
+	CodeNotAllowed Code = "not_allowed"
 )
 
 // Process exit codes. They always match the envelope's error code.
@@ -66,7 +70,7 @@ func ExitCode(err error) int {
 		switch e.Code {
 		case CodeUsage:
 			return ExitUsage
-		case CodeRefused:
+		case CodeRefused, CodeNotAllowed:
 			return ExitRefused
 		case CodePartial:
 			return ExitPartial
