@@ -152,7 +152,11 @@ diskman은 사람이 터미널에서 쓰는 도구로 출발했다. 이제 AI(Cl
   2026-11-04, 「`mem kill` 허용 목록」)와 같은 방식이다. diskman은 데몬용 우회(플래그·환경 변수)를 두지 않고, 호출하는 쪽이 의사
   터미널(pty)로 가드를 흉내 내는 것도 이 결정과 맞지 않는다.
   - 이 설정이 꺼져 있으면 TTY 없는 사람 스크립트도 `--yes`로 지울 수 있다. AI는 `detect_env`가 여전히 막는다.
-  - 그래서 `agent` 절은 AI가 쓸 수 있는 설정 경로(MCP 도구, 하이브 표준 `config apply`)에 내놓지 않는다(「삭제 차단 방식」의 한계).
+  - **`delete_requires_tty` 한 칸만 하이브 표준 `config`에 내놓는다**(사람 채택 2026-11-06 09:56). 하이브 설정 › 운영 › 용량의
+    「데몬이 승인한 규칙을 자동으로 지우도록 허용」 스위치가 `diskman-mcp config apply`로 이 칸을 `false`로 쓴다. MCP 도구로는
+    내놓지 않는다(하이브 표준 원칙 7 — `config`는 CLI에만).
+  - **`detect_env`는 어떤 설정 경로에도 내놓지 않고 apply가 그대로 보존한다.** AI 삭제를 막는 마지막 가드가 이것이라, 이 칸까지
+    열리면 「`--agent`에서는 삭제 경로가 존재하지 않는다」가 설정 하나로 풀린다.
 - 결과는 에이전트 봉투와 같은 모양으로 표준 출력에 낸다(`{ok, data: Run}` — `clean-history.jsonl` 한 줄과 같은 `Run`). 실패가
   하나라도 있으면 `partial`(3). 삭제 전 거부도 봉투(`refused`·`failed`·`usage`)로 낸다. 형식은 [design-clean.md](design-clean.md) 「사용 흐름」.
 - 규칙·경로(glob) 편집은 하이브 MCP 설정 화면이 `diskman-mcp`의 표준 `config` 명령으로 `rules.yaml`·`config.yaml`을 고친다.
