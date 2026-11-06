@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/syakuis/go-diskman/internal/cleanup"
 	"github.com/syakuis/go-diskman/internal/cli/cliutil"
@@ -210,6 +211,28 @@ func TestLoadExclude(t *testing.T) {
 		env = cleanup.DefaultEnv()
 		if err := loadExclude(&env); err == nil {
 			t.Errorf("%s: want an error so deletion is blocked", name)
+		}
+	}
+}
+
+func TestLoadCommandTimeout(t *testing.T) {
+	isolate(t)
+	env := cleanup.DefaultEnv()
+	if err := loadCommandTimeout(&env); err != nil || env.CommandTimeout != 0 {
+		t.Errorf("no config: err %v timeout %v", err, env.CommandTimeout)
+	}
+
+	writeCleanConfig(t, "clean:\n  command_timeout: 45s\n")
+	env = cleanup.DefaultEnv()
+	if err := loadCommandTimeout(&env); err != nil || env.CommandTimeout != 45*time.Second {
+		t.Errorf("valid: err %v timeout %v", err, env.CommandTimeout)
+	}
+
+	for _, v := range []string{"abc", "-5s", "0s"} {
+		writeCleanConfig(t, "clean:\n  command_timeout: "+v+"\n")
+		env = cleanup.DefaultEnv()
+		if err := loadCommandTimeout(&env); err == nil || env.CommandTimeout != 0 {
+			t.Errorf("%s: want a warning and the default timeout, got err %v timeout %v", v, err, env.CommandTimeout)
 		}
 	}
 }

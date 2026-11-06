@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func writeConfig(t *testing.T, content string) string {
@@ -104,6 +105,23 @@ func TestLoadClean(t *testing.T) {
 				t.Errorf("exclude = %v, want %v", got.Exclude, tt.want)
 			}
 		})
+	}
+}
+
+func TestCleanTimeout(t *testing.T) {
+	for _, tt := range []struct {
+		in      string
+		want    time.Duration
+		wantErr bool
+	}{{"", 0, false}, {"10s", 10 * time.Second, false}, {"1m", time.Minute, false}, {"x", 0, true}, {"0s", 0, true}, {"-1s", 0, true}} {
+		got, err := Clean{CommandTimeout: tt.in}.Timeout()
+		if got != tt.want || (err != nil) != tt.wantErr {
+			t.Errorf("%q: got %v, %v", tt.in, got, err)
+		}
+	}
+	c, err := LoadClean(writeConfig(t, "clean:\n  command_timeout: 30s\n"))
+	if err != nil || c.CommandTimeout != "30s" {
+		t.Errorf("load: %+v %v", c, err)
 	}
 }
 

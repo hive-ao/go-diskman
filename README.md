@@ -81,9 +81,11 @@ diskman clean --yes --only go-build-cache --format json   # 삭제 결과를 JSO
       - "**/node_modules"         # ** = 폴더 0개 이상, 맨 앞이면 어느 위치든
       - .git                      # 이름만 쓰면 어디에 있든
       - "*.keep"
+    command_timeout: 10s        # 목록 단계의 외부 명령(docker system df, lsof) 시간 제한. 기본 10s
   ```
 
   설정을 읽지 못하면(오타 등) 삭제하지 않고 목록만 보여 준다. 문법은 [docs/design-clean.md](docs/design-clean.md) 「제외」.
+  Docker가 응답하지 않으면 그 항목만 「확인 불가」로 남기고 나머지는 그대로 보여 준다. `command_timeout` 형식이 틀리면 경고하고 기본값을 쓴다.
 
 ## 메모리 (`diskman mem`)
 

@@ -2,6 +2,7 @@
 
 ## 2026-11-06
 
+- clean: 목록 단계의 외부 명령(`docker system df`, `lsof`)에 시간 제한(기본 10초, `clean.command_timeout`)을 두고, 응답 없는 Docker는 그 항목만 「확인 불가」로 낸다. `docker version` 데몬 검사(2초)는 실행당 한 번.
 - clean: `--yes --only <id…> --format json`을 허용하고 삭제 결과·삭제 전 거부를 에이전트 봉투로 출력. 결과에 error가 있으면 종료 코드 3(`--yes` human 포함), 없는 규칙 ID는 usage(2).
 
 ## 2026-11-05

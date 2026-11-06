@@ -105,6 +105,9 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 		}
 		opts.dryRun = true
 	}
+	if timeoutErr := loadCommandTimeout(&env); timeoutErr != nil {
+		st.warn(errOut, "경고: %v\n기본 %s를 씁니다.", timeoutErr, cleanup.DefaultCommandTimeout)
+	}
 	rules, loadErr := cleanup.LoadRules(env)
 	if loadErr != nil {
 		st.warn(errOut, "경고: %v\n고칠 때까지 삭제하지 않고 기본 규칙으로 목록만 보여 줍니다.", loadErr)
@@ -125,7 +128,7 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 	providers := newProviders()
 	line := progress.Start(os.Stderr, showProgress, waitLine("후보 찾는 중"))
 	items, skipped := cleanup.Collect(rules, env, providers)
-	openFiles, lsofErr := cleanup.OpenFiles()
+	openFiles, lsofErr := cleanup.OpenFiles(env.CommandTimeout)
 	cleanup.MarkInUse(items, openFiles, lsofErr)
 	line.Stop()
 	for _, s := range skipped {
@@ -233,7 +236,7 @@ func filterByID(items []cleanup.Item, ids []string) ([]cleanup.Item, error) {
 // A result with outcome error makes the returned error a partial one that
 // carries the run.
 func deleteItems(w io.Writer, items []cleanup.Item, env cleanup.Env, providers map[string]cleanup.Provider, showProgress, quiet bool) (cleanup.Run, error) {
-	openFiles, lsofErr := cleanup.OpenFiles()
+	openFiles, lsofErr := cleanup.OpenFiles(env.CommandTimeout)
 	cleanup.MarkInUse(items, openFiles, lsofErr)
 
 	bar := &deleteBar{}
@@ -338,6 +341,23 @@ func loadExclude(env *cleanup.Env) error {
 		return fmt.Errorf("%s의 clean.exclude: %w", filepath.Join(env.ConfigDir, config.FileName), err)
 	}
 	env.Exclude = ex
+	return nil
+}
+
+// loadCommandTimeout reads clean.command_timeout into env. A malformed
+// value keeps the default timeout and is returned for a warning: the limit
+// is not a safety guard, so it never blocks the run. A config that cannot be
+// read at all is reported by loadExclude, not here.
+func loadCommandTimeout(env *cleanup.Env) error {
+	c, err := config.LoadClean(env.ConfigDir)
+	if err != nil {
+		return nil
+	}
+	d, err := c.Timeout()
+	if err != nil {
+		return fmt.Errorf("%s의 %w", filepath.Join(env.ConfigDir, config.FileName), err)
+	}
+	env.CommandTimeout = d
 	return nil
 }
 

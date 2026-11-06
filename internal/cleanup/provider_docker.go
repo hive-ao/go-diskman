@@ -5,6 +5,7 @@ package cleanup
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"regexp"
@@ -20,17 +21,30 @@ const dockerNote = "Docker 회수분은 macOS 여유 공간에 늦게 반영될 
 // dockerProvider measures one `docker system df` row's reclaimable space
 // and reclaims it with one prune command. It never touches volumes.
 type dockerProvider struct {
-	dfType string   // the `Type` column, e.g. "Build Cache"
-	label  string   // shown as the item's location
-	args   []string // prune arguments
+	dfType string       // the `Type` column, e.g. "Build Cache"
+	label  string       // shown as the item's location
+	args   []string     // prune arguments
+	probe  *dockerProbe // daemon check shared by the docker providers; nil skips it
 }
 
-func (d dockerProvider) Collect(rule *Rule, _ Env) ([]Item, error) {
+func (d dockerProvider) Collect(rule *Rule, env Env) ([]Item, error) {
 	it := Item{Rule: rule, Label: d.label, Note: dockerNote, Status: StatusReady}
-	out, err := exec.Command("docker", "system", "df", "--format", "{{json .}}").Output()
-	if err != nil {
-		it.Status, it.Note = StatusUnavailable, "Docker가 실행 중이 아니라 확인할 수 없음"
+	unavailable := func(note string) ([]Item, error) {
+		it.Status, it.Note = StatusUnavailable, note
 		return []Item{it}, nil
+	}
+	if d.probe != nil {
+		if err := d.probe.check(); err != nil {
+			return unavailable("Docker가 응답하지 않거나 실행 중이 아니라 확인할 수 없음 — 건너뜀")
+		}
+	}
+	limit := timeoutOrDefault(env.CommandTimeout)
+	out, err := runLimited(limit, "docker", "system", "df", "--format", "{{json .}}")
+	if errors.Is(err, errCommandTimeout) {
+		return unavailable(fmt.Sprintf("`docker system df`가 %s 안에 끝나지 않아 확인할 수 없음 — 건너뜀", limit))
+	}
+	if err != nil {
+		return unavailable("Docker가 실행 중이 아니라 확인할 수 없음")
 	}
 	size, err := parseDockerDF(out, d.dfType)
 	if err != nil {

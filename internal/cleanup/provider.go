@@ -12,13 +12,16 @@ import (
 // DefaultProviders returns the providers the builtin rules refer to by
 // their `provider` key.
 func DefaultProviders() map[string]Provider {
+	probe := &dockerProbe{}
 	return map[string]Provider{
 		"docker-build-cache": dockerProvider{
+			probe:  probe,
 			dfType: "Build Cache",
 			label:  "docker builder prune -f",
 			args:   []string{"builder", "prune", "-f"},
 		},
 		"docker-unused-images": dockerProvider{
+			probe:  probe,
 			dfType: "Images",
 			label:  "docker image prune -a -f",
 			args:   []string{"image", "prune", "-a", "-f"},

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -60,9 +61,26 @@ func (a Agent) Detected(getenv func(string) string) bool {
 //	    - "**/node_modules"          # ** = any number of folders
 //	    - .git                       # a bare name matches any folder or file with that name
 //	    - "*.keep"
+//	  command_timeout: 10s           # per external command while listing (docker system df, lsof); 10s, 1m ...
 type Clean struct {
 	// Exclude lists glob patterns; their syntax is validated by cleanup.NewExcluder.
 	Exclude []string `yaml:"exclude"`
+	// CommandTimeout is a Go duration ("10s", "1m"); empty means the default.
+	CommandTimeout string `yaml:"command_timeout"`
+}
+
+// Timeout parses CommandTimeout. It returns 0 for an empty value and an
+// error for a malformed or non-positive one; callers fall back to the
+// default, since a time limit is not a safety guard.
+func (c Clean) Timeout() (time.Duration, error) {
+	if c.CommandTimeout == "" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(c.CommandTimeout)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("clean.command_timeout %q: 10s, 1m 같은 양의 기간이어야 함", c.CommandTimeout)
+	}
+	return d, nil
 }
 
 // LoadClean reads the clean section of dir/config.yaml. A missing file or

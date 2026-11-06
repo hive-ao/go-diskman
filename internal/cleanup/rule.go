@@ -106,6 +106,9 @@ type Env struct {
 	StateDir  string // holds clean-history.jsonl
 	// Exclude lists paths clean must never list, measure or delete; nil excludes nothing.
 	Exclude *Excluder
+	// CommandTimeout bounds each external command of the listing step
+	// (`docker system df`, `lsof`); zero means DefaultCommandTimeout.
+	CommandTimeout time.Duration
 	// OnRemoved, when set, is called with the disk usage of each file or
 	// link right after Delete removes it, so a caller can show progress
 	// within one item. Command and provider items do not report through it.
