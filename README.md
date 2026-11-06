@@ -51,12 +51,13 @@ diskman clean --dry-run        # 목록만, 삭제 없음
 diskman clean --discover       # 규칙에 없는 큰 캐시·로그·임시 파일 후보 (읽기 전용)
 diskman clean --rules          # 적용 중인 규칙과 출처(builtin/user)
 diskman clean --yes --only go-build-cache,npm-cache   # 비대화형 삭제
+diskman clean --yes --only go-build-cache --format json   # 삭제 결과를 JSON 봉투로 (스크립트·하이브 데몬용)
 ```
 
 | 플래그 | 설명 |
 |---|---|
 | `--dry-run` | 목록만 출력 |
-| `-f, --format` | 목록 형식 `human` \| `json` (삭제하지 않음) |
+| `-f, --format` | 출력 형식 `human` \| `json`. `--yes`와 함께면 삭제 결과를 JSON 봉투(`{ok,data:{time,results,total}}`)로 출력하고, 실패 항목이 있으면 종료 코드 3 |
 | `--only <ids>` | 대상 규칙 ID |
 | `--yes` | 확인 없이 삭제. `--only` 필수 |
 | `--rules` | 병합된 규칙 목록 |

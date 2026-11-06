@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-06
+
+- clean: `--yes --only <id…> --format json`을 허용하고 삭제 결과·삭제 전 거부를 에이전트 봉투로 출력. 결과에 error가 있으면 종료 코드 3(`--yes` human 포함), 없는 규칙 ID는 usage(2).
+
 ## 2026-11-05
 
 - 허용 목록 우회 막음: `HIVE_CLI_ALLOW_FILE`로 파일을 바꿔 `mem kill` 가드를 우회할 수 있었다. 환경변수를 없애고 경로를 계정 정보(passwd)의 홈 아래로 고정했다. 테스트는 `allow.SetPathForTest`(테스트 바이너리 밖에서는 panic).

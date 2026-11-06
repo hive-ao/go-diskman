@@ -7,6 +7,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -79,7 +80,9 @@ func Execute() int {
 	if !st.resolved {
 		st.resolve(hasAgentFlag(os.Args[1:]))
 	}
-	if st.agent {
+	if _, done := errors.AsType[reported](err); done {
+		// envelope already written by the command
+	} else if st.agent {
 		_ = cliutil.WriteError(os.Stdout, err, st.warnings)
 	} else {
 		fmt.Fprintln(os.Stderr, "오류:", err)

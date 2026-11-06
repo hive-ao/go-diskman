@@ -48,7 +48,7 @@ func newCleanCmd(st *state) *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&opts.dryRun, "dry-run", false, "목록만 출력하고 삭제하지 않음")
-	cmd.Flags().StringVarP(&opts.format, "format", "f", "human", "목록 출력 형식: human|json (삭제하지 않음)")
+	cmd.Flags().StringVarP(&opts.format, "format", "f", "human", "출력 형식: human|json (--yes와 함께면 삭제 결과를 JSON 봉투로)")
 	cmd.Flags().BoolVar(&opts.yes, "yes", false, "확인 없이 --only 항목을 삭제 (--only 필수)")
 	cmd.Flags().StringSliceVar(&opts.only, "only", nil, "대상 규칙 ID (쉼표로 구분)")
 	cmd.Flags().BoolVar(&opts.rules, "rules", false, "병합된 규칙 목록과 출처 출력")
@@ -56,15 +56,36 @@ func newCleanCmd(st *state) *cobra.Command {
 	return cmd
 }
 
+// newProviders builds the external-tool providers (docker and the like);
+// tests replace it so they never call real tools.
+var newProviders = cleanup.DefaultProviders
+
+// reported marks an error whose envelope is already on stdout, so Execute
+// must not print it again.
+type reported struct{ error }
+
+func (r reported) Unwrap() error { return r.error }
+
+// runClean runs clean. With --yes --format json every outcome, including a
+// refusal before anything is deleted, is one envelope on stdout.
 func runClean(cmd *cobra.Command, opts cleanOptions, st *state) error {
+	err := cleanCommand(cmd, opts, st)
+	if err != nil && opts.yes && opts.format == "json" {
+		_ = cliutil.WriteError(cmd.OutOrStdout(), err, st.warnings)
+		return reported{err}
+	}
+	return err
+}
+
+func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 	if err := refuseRoot(os.Geteuid()); err != nil {
 		return err
 	}
 	if opts.yes && len(opts.only) == 0 {
-		return errors.New("--yes는 --only와 함께 써야 합니다")
+		return cliutil.Usage(errors.New("--yes는 --only와 함께 써야 합니다"))
 	}
-	if opts.yes && (opts.dryRun || opts.format != "human") {
-		return errors.New("--yes는 --dry-run·--format과 함께 쓸 수 없습니다")
+	if opts.yes && (opts.dryRun || (opts.format != "human" && opts.format != "json")) {
+		return cliutil.Usage(errors.New("--yes는 --dry-run과 함께 쓸 수 없고, --format은 human|json만 됩니다"))
 	}
 	if opts.yes {
 		if err := gateDelete(st.agent, st.cfg, stdinIsTerminal(), opts.only); err != nil {
@@ -101,7 +122,7 @@ func runClean(cmd *cobra.Command, opts cleanOptions, st *state) error {
 	}
 
 	showProgress := progress.Enabled(os.Stderr, st.agent)
-	providers := cleanup.DefaultProviders()
+	providers := newProviders()
 	line := progress.Start(os.Stderr, showProgress, waitLine("후보 찾는 중"))
 	items, skipped := cleanup.Collect(rules, env, providers)
 	openFiles, lsofErr := cleanup.OpenFiles()
@@ -137,7 +158,12 @@ func runClean(cmd *cobra.Command, opts cleanOptions, st *state) error {
 	refilled := cleanup.Refilled(last, items)
 
 	if opts.yes {
-		return deleteItems(out, items, env, providers, showProgress)
+		jsonOut := opts.format == "json"
+		run, err := deleteItems(out, items, env, providers, showProgress, jsonOut)
+		if err == nil && jsonOut {
+			return cliutil.WriteOK(out, run, st.warnings)
+		}
+		return err
 	}
 
 	// Logs and temp files no rule covers are shown beside the candidates
@@ -170,7 +196,7 @@ func runClean(cmd *cobra.Command, opts cleanOptions, st *state) error {
 		output.WriteUnruled(out, unruled, env.Home)
 		return nil
 	}
-	err = deleteItems(out, selected, env, providers, showProgress)
+	_, err = deleteItems(out, selected, env, providers, showProgress, false)
 	output.WriteUnruled(out, unruled, env.Home)
 	return err
 }
@@ -195,7 +221,7 @@ func filterByID(items []cleanup.Item, ids []string) ([]cleanup.Item, error) {
 		}
 	}
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("후보에 없는 규칙 ID: %s", strings.Join(missing, ", "))
+		return nil, cliutil.Usage(fmt.Errorf("후보에 없는 규칙 ID: %s", strings.Join(missing, ", ")))
 	}
 	return out, nil
 }
@@ -203,7 +229,10 @@ func filterByID(items []cleanup.Item, ids []string) ([]cleanup.Item, error) {
 // deleteItems re-checks which items are in use right before deleting,
 // deletes the ready ones, prints the results and appends them to history.
 // With showProgress a bar on stderr replaces the per-item "삭제 중" lines.
-func deleteItems(w io.Writer, items []cleanup.Item, env cleanup.Env, providers map[string]cleanup.Provider, showProgress bool) error {
+// With quiet nothing is written to w (the caller emits the run as JSON).
+// A result with outcome error makes the returned error a partial one that
+// carries the run.
+func deleteItems(w io.Writer, items []cleanup.Item, env cleanup.Env, providers map[string]cleanup.Provider, showProgress, quiet bool) (cleanup.Run, error) {
 	openFiles, lsofErr := cleanup.OpenFiles()
 	cleanup.MarkInUse(items, openFiles, lsofErr)
 
@@ -224,7 +253,7 @@ func deleteItems(w io.Writer, items []cleanup.Item, env cleanup.Env, providers m
 		if it.Status != cleanup.StatusReady {
 			res = cleanup.Result{ID: it.Rule.ID, Paths: it.Paths, Outcome: "skipped", Reason: it.Note}
 		} else {
-			if !showProgress {
+			if !showProgress && !quiet {
 				fmt.Fprintf(w, "  삭제 중: %s ...\n", it.Rule.Name)
 			}
 			bar.begin(it)
@@ -236,11 +265,18 @@ func deleteItems(w io.Writer, items []cleanup.Item, env cleanup.Env, providers m
 	}
 	line.Stop()
 
-	output.WriteCleanResults(w, run.Results)
-	if err := cleanup.AppendHistory(env, run); err != nil {
-		return fmt.Errorf("삭제는 끝났지만 기록을 남기지 못했습니다: %w", err)
+	if !quiet {
+		output.WriteCleanResults(w, run.Results)
 	}
-	return nil
+	if err := cleanup.AppendHistory(env, run); err != nil {
+		return run, &cliutil.Error{Code: cliutil.CodeFailed, Message: fmt.Sprintf("삭제는 끝났지만 기록을 남기지 못했습니다: %v", err), Data: run}
+	}
+	for _, r := range run.Results {
+		if r.Outcome == "error" {
+			return run, &cliutil.Error{Code: cliutil.CodePartial, Message: "일부 항목을 지우지 못했습니다", Data: run}
+		}
+	}
+	return run, nil
 }
 
 // refuseRoot rejects running as root: sudo may keep HOME, which would make

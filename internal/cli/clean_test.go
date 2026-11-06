@@ -46,7 +46,7 @@ func TestCleanYesRequiresOnly(t *testing.T) {
 func TestCleanYesRejectsPreviewFlags(t *testing.T) {
 	for _, args := range [][]string{
 		{"clean", "--yes", "--only", "trash", "--dry-run"},
-		{"clean", "--yes", "--only", "trash", "--format", "json"},
+		{"clean", "--yes", "--only", "trash", "--format", "yaml"},
 	} {
 		cmd := NewRootCmd()
 		cmd.SetArgs(args)
@@ -219,5 +219,158 @@ func TestBrokenExcludeConfigBlocksDeletion(t *testing.T) {
 	writeCleanConfig(t, "clean:\n  exclude: [\"relative/path\"]\n")
 	if code, _ := exitCodeOf(t, "clean", "--yes", "--only", "trash"); code == cliutil.ExitOK {
 		t.Error("a config error must stop --yes from deleting")
+	}
+}
+
+// unattendedEnv points home, config and state at temp dirs and registers a
+// user rule "t-cache" that empties ~/tcache. guard sets
+// agent.delete_requires_tty. It returns the dir the rule deletes from.
+func unattendedEnv(t *testing.T, guard bool) string {
+	t.Helper()
+	home := t.TempDir()
+	cfg := t.TempDir()
+	orig := newProviders
+	newProviders = func() map[string]cleanup.Provider { return map[string]cleanup.Provider{} }
+	t.Cleanup(func() { newProviders = orig })
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	t.Setenv("CLAUDECODE", "")
+	t.Setenv("DISKMAN_AGENT", "")
+	dir := filepath.Join(home, "tcache")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "blob"), make([]byte, 64*1024), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	conf := filepath.Join(cfg, "diskman")
+	if err := os.MkdirAll(conf, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rules := "- id: t-cache\n  name: 테스트 캐시\n  group: safe\n  paths: [~/tcache]\n  action: contents\n  reason: 테스트\n  regen: 없음\n"
+	if err := os.WriteFile(filepath.Join(conf, "rules.yaml"), []byte(rules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g := "false"
+	if guard {
+		g = "true"
+	}
+	if err := os.WriteFile(filepath.Join(conf, "config.yaml"), []byte("agent:\n  delete_requires_tty: "+g+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+type envelopeOut struct {
+	OK   bool `json:"ok"`
+	Data struct {
+		Results []cleanup.Result `json:"results"`
+		Total   int64            `json:"total"`
+	} `json:"data"`
+	Error *struct {
+		Code string `json:"code"`
+	} `json:"error"`
+}
+
+func decodeOne(t *testing.T, out string) envelopeOut {
+	t.Helper()
+	dec := json.NewDecoder(strings.NewReader(out))
+	var e envelopeOut
+	if err := dec.Decode(&e); err != nil {
+		t.Fatalf("stdout is not an envelope: %q (%v)", out, err)
+	}
+	if dec.More() {
+		t.Errorf("stdout has more than one JSON value: %q", out)
+	}
+	return e
+}
+
+func TestCleanYesJSONDeletesAndReportsEnvelope(t *testing.T) {
+	dir := unattendedEnv(t, false)
+	code, out := exitCodeOf(t, "clean", "--yes", "--only", "t-cache", "--format", "json")
+	if code != cliutil.ExitOK {
+		t.Fatalf("exit code = %d, out %q", code, out)
+	}
+	e := decodeOne(t, out)
+	if !e.OK || len(e.Data.Results) != 1 {
+		t.Fatalf("envelope = %+v", e)
+	}
+	r := e.Data.Results[0]
+	if r.ID != "t-cache" || r.Outcome != "ok" || r.Freed < 64*1024 || e.Data.Total != r.Freed {
+		t.Errorf("result = %+v total %d", r, e.Data.Total)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("%d entries left in %s", len(entries), dir)
+	}
+}
+
+func TestCleanYesJSONGuardedWithoutTerminalIsRefused(t *testing.T) {
+	dir := unattendedEnv(t, true)
+	code, out := exitCodeOf(t, "clean", "--yes", "--only", "t-cache", "--format", "json")
+	if code != cliutil.ExitRefused {
+		t.Fatalf("exit code = %d, want %d", code, cliutil.ExitRefused)
+	}
+	if e := decodeOne(t, out); e.OK || e.Error == nil || e.Error.Code != "refused" {
+		t.Errorf("envelope = %+v, want refused", e)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "blob")); err != nil {
+		t.Errorf("guarded run deleted the file: %v", err)
+	}
+}
+
+func TestCleanYesJSONUnknownIDIsUsage(t *testing.T) {
+	dir := unattendedEnv(t, false)
+	code, out := exitCodeOf(t, "clean", "--yes", "--only", "t-cache,no-such-rule", "--format", "json")
+	if code != cliutil.ExitUsage {
+		t.Fatalf("exit code = %d, want %d", code, cliutil.ExitUsage)
+	}
+	if e := decodeOne(t, out); e.OK || e.Error == nil || e.Error.Code != "usage" {
+		t.Errorf("envelope = %+v, want usage", e)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "blob")); err != nil {
+		t.Errorf("nothing may be deleted when an id is unknown: %v", err)
+	}
+}
+
+func TestCleanYesJSONAgentIsRefused(t *testing.T) {
+	dir := unattendedEnv(t, false)
+	code, out := exitCodeOf(t, "--agent", "clean", "--yes", "--only", "t-cache", "--format", "json")
+	if code != cliutil.ExitRefused {
+		t.Fatalf("exit code = %d, want %d", code, cliutil.ExitRefused)
+	}
+	if e := decodeOne(t, out); e.OK || e.Error == nil || e.Error.Code != "refused" {
+		t.Errorf("envelope = %+v, want refused", e)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "blob")); err != nil {
+		t.Errorf("agent mode deleted the file: %v", err)
+	}
+}
+
+type failingProvider struct{}
+
+func (failingProvider) Collect(*cleanup.Rule, cleanup.Env) ([]cleanup.Item, error) { return nil, nil }
+func (failingProvider) Delete(cleanup.Item, cleanup.Env) (int64, error) {
+	return 0, errors.New("boom")
+}
+
+func TestDeleteItemsErrorResultIsPartial(t *testing.T) {
+	home := t.TempDir()
+	env := cleanup.Env{Home: home, TmpDir: home, ConfigDir: filepath.Join(home, "c"), StateDir: filepath.Join(home, "s")}
+	item := cleanup.Item{Rule: &cleanup.Rule{ID: "bad", Name: "bad", Provider: "fail"}, Status: cleanup.StatusReady}
+	var buf bytes.Buffer
+	run, err := deleteItems(&buf, []cleanup.Item{item}, env, map[string]cleanup.Provider{"fail": failingProvider{}}, false, true)
+	if buf.Len() != 0 {
+		t.Errorf("quiet mode wrote %q", buf.String())
+	}
+	if len(run.Results) != 1 || run.Results[0].Outcome != "error" {
+		t.Fatalf("run = %+v", run)
+	}
+	if cliutil.ExitCode(err) != cliutil.ExitPartial {
+		t.Errorf("exit code %d (err %v), want partial", cliutil.ExitCode(err), err)
+	}
+	e, _ := errors.AsType[*cliutil.Error](err)
+	if e == nil || e.Data == nil {
+		t.Error("partial error must carry the run so the envelope has data")
 	}
 }
