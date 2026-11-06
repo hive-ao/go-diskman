@@ -137,6 +137,27 @@ diskman은 사람이 터미널에서 쓰는 도구로 출발했다. 이제 AI(Cl
 - 사용 중이라 선택할 수 없는 항목은 안내 명령에 넣지 않는다.
 - AI는 이 명령을 **실행하지 않고** 사용자에게 보여 준다.
 
+## 하이브 데몬 호출 (사람 결정 2026-11-06)
+
+- 결정 원문: "하이브 데몬이 사람이 승인한 규칙 id로 `diskman clean --yes --only`를 비에이전트 모드로 쳐서 지운다 — 설정으로 허가한
+  사람 경로로 보고 diskman 설계 문서에 「하이브 데몬 호출」을 명시한다".
+- 흐름: 사람이 하이브 설정 › 운영 › 용량에서 후보(`clean_list` — safe 기본 체크, review 추가 선택)를 보고 규칙 id 묶음을 승인한다.
+  하이브 데몬은 그 id만으로 `diskman clean --yes --only <id,…> --format json`을 실행한다. 승인하지 않은 규칙은 데몬이 지우지 않는다.
+- **사람 경로로 본다.** 데몬 프로세스에는 `detect_env`(`DISKMAN_AGENT`·`CLAUDECODE`)가 없어 에이전트 모드가 아니다. 지울 대상은
+  사람이 승인한 id이고, 삭제 직전 안전장치(`checkPath`·제외·사용 중 재확인)는 터미널에서 칠 때와 같다.
+- **AI 세션은 이 길을 쓰지 못한다.** AI의 셸에는 `CLAUDECODE`가 있어 `--yes`가 `refused`(4)로 끝난다. 이 절은 「목표」의 「`--agent`에서는
+  삭제 경로가 존재하지 않는다」를 바꾸지 않는다 — 데몬 경로는 diskman 안에 새 분기를 만들지 않고 기존 사람 경로를 그대로 쓴다.
+- **TTY 가드는 설정으로 연다.** 데몬은 stdin이 터미널이 아니므로 기본값(`delete_requires_tty: true`)에서는 거부된다. 데몬 자동 삭제를
+  쓰려면 사람이 `config.yaml`의 `agent.delete_requires_tty`를 `false`로 바꾼다 — 「기본은 막고 설정으로 허가하면 연다」(사람 결정
+  2026-11-04, 「`mem kill` 허용 목록」)와 같은 방식이다. diskman은 데몬용 우회(플래그·환경 변수)를 두지 않고, 호출하는 쪽이 의사
+  터미널(pty)로 가드를 흉내 내는 것도 이 결정과 맞지 않는다.
+  - 이 설정이 꺼져 있으면 TTY 없는 사람 스크립트도 `--yes`로 지울 수 있다. AI는 `detect_env`가 여전히 막는다.
+  - 그래서 `agent` 절은 AI가 쓸 수 있는 설정 경로(MCP 도구, 하이브 표준 `config apply`)에 내놓지 않는다(「삭제 차단 방식」의 한계).
+- 결과는 에이전트 봉투와 같은 모양으로 표준 출력에 낸다(`{ok, data: Run}` — `clean-history.jsonl` 한 줄과 같은 `Run`). 실패가
+  하나라도 있으면 `partial`(3). 삭제 전 거부도 봉투(`refused`·`failed`·`usage`)로 낸다. 형식은 [design-clean.md](design-clean.md) 「사용 흐름」.
+- 규칙·경로(glob) 편집은 하이브 MCP 설정 화면이 `diskman-mcp`의 표준 `config` 명령으로 `rules.yaml`·`config.yaml`을 고친다.
+  하이브 표준 접점은 원본이 아니라 래퍼가 구현한다는 하이브 설계 원칙에 따라 이 저장소에는 `config` 명령을 두지 않는다.
+
 ## 기록 — AI가 한 종료
 
 AI가 한 일을 사람이 사후에 알 수 있어야 한다. `clean-history.jsonl`과 같은 방식으로 종료 기록을 남긴다.

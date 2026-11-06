@@ -7,6 +7,7 @@
 - [x] clean: 로그·임시 파일 찾기 ([20261026-clean-logs-temp.md](20261026-clean-logs-temp.md)) — 설계: [design-clean.md](../design-clean.md) 「로그·임시 파일」
 - [x] clean: 규칙에 없는 로그·임시 파일을 기본 목록에 표시, Gradle 워커·Google Drive 로그 규칙 ([20261103-clean-unruled.md](20261103-clean-unruled.md))
 - [ ] clean: Docker 빌드 캐시 전체(review), 설정에 등록한 경로의 파일 정리(`clean.files`) ([20261104-clean-docker-config-files.md](20261104-clean-docker-config-files.md))
+- [ ] clean: 비대화형 삭제 결과를 JSON 봉투로(`--yes --only --format json`, 하이브 데몬 호출) ([20261106-unattended-clean-json.md](20261106-unattended-clean-json.md)) — 설계: [design-agent.md](../design-agent.md) 「하이브 데몬 호출」
 
 ## AI 에이전트·메모리
 

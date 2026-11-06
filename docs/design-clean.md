@@ -53,7 +53,13 @@ diskman clean              # 후보 스캔 → 터미널 체크리스트 → 확
 diskman clean --dry-run    # 목록만 출력, 삭제 없음
 diskman clean --format json   # 목록을 JSON으로 (삭제 없음)
 diskman clean --yes --only go-build-cache,docker-build-cache   # 비대화형 삭제 (스크립트용)
+diskman clean --yes --only go-build-cache --format json        # 비대화형 삭제, 결과를 JSON 봉투로 (하이브 데몬 등)
 ```
+
+- `--yes --format json`의 출력은 `{"ok":true,"data":{"time","results":[{id,paths,freed,outcome,reason}],"total"}}` — `clean-history.jsonl`
+  한 줄과 같은 `Run`이다. 삭제 전에 거부되면 `{"ok":false,"error":{code,message}}`. 종료 코드는 [design-agent.md](design-agent.md)
+  「종료 코드」(결과 중 `error`가 있으면 3). TTY 없이 지우려면 `agent.delete_requires_tty: false`가 필요하다(「하이브 데몬 호출」).
+- 규칙(`rules.yaml`)·설정(`config.yaml`)은 사람이 직접 고치거나, 하이브 MCP 설정 화면이 `diskman-mcp`의 `config` 명령으로 고친다.
 
 ### 화면 (대화형, 기본)
 
