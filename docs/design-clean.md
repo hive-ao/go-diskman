@@ -402,6 +402,11 @@ clean:
   - 제공자 규칙도 YAML에 `provider: docker-build-cache`로 선언하고, 사용자 목록에서 끄거나 group을
     바꿀 수 있다. 새 제공자는 코드 추가가 필요하다.
   - Docker 데몬이 꺼져 있으면 항목을 "확인 불가"로 표시하고 선택할 수 없게 한다.
+  - **목록 단계의 외부 명령은 시간 제한을 둔다** — Docker Desktop이 꺼지고 소켓만 남으면 `docker system df`가 돌아오지 않아
+    `clean`·`--agent`·MCP `clean_list`가 끝나지 않는다. docker 규칙은 먼저 `docker version`(2초, 한 실행에 한 번)으로 데몬을 보고,
+    `docker system df`·`lsof`는 `clean.command_timeout`(기본 10초) 안에 끝나지 않으면 자식을 죽인다. 초과한 docker 항목은 "확인
+    불가"(사유는 `note`), `lsof` 초과는 `lsof` 실패와 같게(사용 중 쪽) 다룬다. 다른 규칙은 그대로 낸다. 삭제 단계(`prune`·
+    `action: command`)에는 걸지 않는다 — 정상으로도 몇 분 걸린다.
   - Docker 항목의 회수 크기는 **Docker가 보고한 값**이다. Docker Desktop의 VM 디스크는 sparse file이라
     macOS 여유 공간에는 늦게 반영될 수 있다. 화면에 "Docker 회수분은 macOS에 늦게 반영될 수 있음"을 표시한다.
     VM 디스크 축소 단계는 넣지 않는다.
