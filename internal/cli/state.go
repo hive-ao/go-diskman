@@ -13,6 +13,7 @@ import (
 	"github.com/syakuis/go-diskman/internal/cleanup"
 	"github.com/syakuis/go-diskman/internal/cli/cliutil"
 	"github.com/syakuis/go-diskman/internal/config"
+	"github.com/syakuis/go-diskman/internal/platform"
 )
 
 // state is what every command needs to know about how it was invoked:
@@ -42,6 +43,35 @@ func (s *state) resolve(flagAgent bool) {
 func (s *state) warn(w io.Writer, format string, a ...any) {
 	msg := fmt.Sprintf(format, a...)
 	if s.agent {
+		s.warnings = append(s.warnings, msg)
+		return
+	}
+	fmt.Fprintln(w, msg)
+}
+
+// detectPlatform reports the running environment; tests replace it.
+var detectPlatform = platform.Detect
+
+// vhdxNotice returns the one-line WSL2 disk-space notice, or "" outside WSL2.
+// diskman only prints it; it never runs the Windows commands it names.
+func vhdxNotice() string {
+	p := detectPlatform()
+	if !p.WSL2 {
+		return ""
+	}
+	return "WSL 디스크(ext4.vhdx)는 지워도 C: 여유 공간이 바로 늘지 않음 — Windows에서: wsl --shutdown; wsl --manage " +
+		p.Distro + " --set-sparse true"
+}
+
+// noticeVHDX adds the WSL2 notice to the output. inEnvelope or agent mode
+// puts it in warnings (call before the envelope is written); otherwise it is
+// one line on w — pass stdout for the human screen, stderr for json.
+func (s *state) noticeVHDX(w io.Writer, inEnvelope bool) {
+	msg := vhdxNotice()
+	if msg == "" {
+		return
+	}
+	if s.agent || inEnvelope {
 		s.warnings = append(s.warnings, msg)
 		return
 	}

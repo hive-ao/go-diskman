@@ -136,9 +136,18 @@ func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 
 	result := output.Result{Volumes: volumeList, Trees: trees}
 	if st.agent {
+		st.noticeVHDX(nil, true)
 		return cliutil.WriteOK(cmd.OutOrStdout(), result, st.warnings)
 	}
-	return output.Write(cmd.OutOrStdout(), output.Format(opts.format), result)
+	if err := output.Write(cmd.OutOrStdout(), output.Format(opts.format), result); err != nil {
+		return err
+	}
+	if output.Format(opts.format) == output.FormatJSON {
+		st.noticeVHDX(cmd.ErrOrStderr(), false)
+	} else {
+		st.noticeVHDX(cmd.OutOrStdout(), false)
+	}
+	return nil
 }
 
 // scanLine renders the status line shown while BuildTree runs, e.g.

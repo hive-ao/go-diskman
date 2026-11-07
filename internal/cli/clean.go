@@ -178,6 +178,7 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 		warnBlocked()
 		jsonOut := opts.format == "json"
 		run, err := deleteItems(out, items, env, providers, showProgress, jsonOut)
+		st.noticeVHDX(out, jsonOut)
 		if err == nil && jsonOut {
 			return cliutil.WriteOK(out, run, st.warnings)
 		}
@@ -198,6 +199,7 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 	blocked := warnBlocked()
 
 	if st.agent {
+		st.noticeVHDX(nil, true)
 		return cliutil.WriteOK(out, struct {
 			output.CleanListData
 			HumanCommand string `json:"human_command"`
@@ -206,7 +208,15 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 
 	interactive := isatty.IsTerminal(os.Stdout.Fd()) && isatty.IsTerminal(os.Stdin.Fd())
 	if opts.dryRun || opts.format != "human" || !interactive {
-		return output.WriteCleanList(out, output.Format(opts.format), items, refilled, unruled, blocked, env.Home)
+		if err := output.WriteCleanList(out, output.Format(opts.format), items, refilled, unruled, blocked, env.Home); err != nil {
+			return err
+		}
+		if output.Format(opts.format) == output.FormatJSON {
+			st.noticeVHDX(errOut, false)
+		} else {
+			st.noticeVHDX(out, false)
+		}
+		return nil
 	}
 
 	selected, ok, err := tui.Select(items, refilled, env.Home, output.UnruledSummary(unruled))
@@ -220,6 +230,7 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 	}
 	_, err = deleteItems(out, selected, env, providers, showProgress, false)
 	output.WriteUnruled(out, unruled, env.Home)
+	st.noticeVHDX(out, false)
 	return err
 }
 
