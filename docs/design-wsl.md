@@ -74,4 +74,4 @@ WSL2 디스크는 Windows에서 `ext4.vhdx` 파일 하나다. 안에서 지워�
 - 정리: `internal/cleanup/rules/linux.yaml`(규칙 17개), 실행 OS 규칙 파일만 로드(`load.go`), 사용 중 표시는 `/proc/<pid>/fd`(`inuse_proc.go`). 커밋 0214d69.
 - 판별·안내·빌드: `internal/platform`(osrelease로 WSL·WSL2·배포판), vhdx 안내는 `internal/cli/state.go`, `build.sh`가 linux amd64·arm64. `--format json`은 stdout을 JSON으로 두려고 안내를 stderr로 낸다. 커밋 fc0a372.
 - 메모리: `internal/memusage/proc.go`(태그 없는 파서)·`system_linux.go`. 이름은 cmdline argv0 우선·없으면 comm, CPU 시간은 CLK_TCK=100 고정, 압축기 0이면 그 칸을 감춘다. WSL 안내는 `wslMemNotice`. 커밋 b621c99.
-- 검증: 맥 `go test ./...`, `GOOS=linux go build/vet`. 실제 WSL 확인은 아직 하지 않았다.
+- 검증: 맥 `go test ./...`, `GOOS=linux go build/vet`, 사람이 WSL2에서 clean·트리 스캔·mem 확인(2026-11-08).
