@@ -149,6 +149,9 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 		line := progress.Start(os.Stderr, showProgress, waitLine("규칙에 없는 큰 디렉토리 찾는 중"))
 		found := cleanup.Discover(env, items)
 		line.Stop()
+		if cleanup.DiscoverTruncated() {
+			st.warn(errOut, "규칙에 없는 큰 디렉토리 찾기가 시간 제한에 걸려 일부만 찾음")
+		}
 		warnBlocked()
 		if st.agent {
 			if found == nil {
@@ -188,6 +191,9 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 		line := progress.Start(os.Stderr, showProgress, waitLine("규칙에 없는 로그·임시 파일 찾는 중"))
 		unruled = cleanup.DiscoverLogsTemp(env, items)
 		line.Stop()
+		if cleanup.DiscoverTruncated() {
+			st.warn(errOut, "규칙에 없는 로그·임시 파일 찾기가 시간 제한에 걸려 일부만 찾음")
+		}
 	}
 	blocked := warnBlocked()
 

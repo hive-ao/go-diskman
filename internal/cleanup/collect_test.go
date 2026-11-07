@@ -192,3 +192,23 @@ func TestCollectSurvivesHangingDirectory(t *testing.T) {
 		t.Errorf("Blocked() = %v", diskusage.Blocked())
 	}
 }
+
+// Past discoverBudget the log and temp file walk stops descending and says
+// so, instead of walking the whole tree.
+func TestDiscoverLogsTempStopsAtBudget(t *testing.T) {
+	home := t.TempDir()
+	mkfile(t, filepath.Join(home, "a", "b", "big.log"), 60<<20)
+	env := Env{Home: home, TmpDir: filepath.Join(home, "tmp")}
+
+	old := discoverBudget
+	t.Cleanup(func() { discoverBudget = old })
+
+	discoverBudget = time.Hour
+	if got := DiscoverLogsTemp(env, nil); len(got) != 1 || DiscoverTruncated() {
+		t.Fatalf("within budget: got %v truncated=%v", got, DiscoverTruncated())
+	}
+	discoverBudget = -time.Second
+	if got := DiscoverLogsTemp(env, nil); len(got) != 0 || !DiscoverTruncated() {
+		t.Fatalf("past budget: got %v truncated=%v", got, DiscoverTruncated())
+	}
+}

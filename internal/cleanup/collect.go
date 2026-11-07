@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -421,8 +422,10 @@ func discover(env Env, items []Item, withCaches bool) []Discovered {
 	}
 
 	var dirs []string
+	walkTruncated.Store(false)
+	deadline := time.Now().Add(discoverBudget)
 	for _, root := range discoverRoots(env) {
-		files, namedDirs := walkForLogsAndTemp(root, env, isCovered)
+		files, namedDirs := walkForLogsAndTemp(root, env, isCovered, deadline)
 		out = append(out, files...)
 		dirs = append(dirs, namedDirs...)
 	}
@@ -500,7 +503,7 @@ func discoverRoots(env Env) []string {
 // and returns log and temp files of at least discoverMinFile plus the
 // directories named like temporary or log folders (not entered). The
 // entries directly under root are walked in parallel.
-func walkForLogsAndTemp(root string, env Env, isCovered func(string) bool) (files []Discovered, dirs []string) {
+func walkForLogsAndTemp(root string, env Env, isCovered func(string) bool, deadline time.Time) (files []Discovered, dirs []string) {
 	rootDev := deviceOf(root)
 	sameDevice := func(d fs.DirEntry) bool {
 		info, err := d.Info()
@@ -584,6 +587,11 @@ func walkForLogsAndTemp(root string, env Env, isCovered func(string) bool) (file
 		}()
 	}
 	walk = func(p string, d fs.DirEntry) {
+		if time.Now().After(deadline) {
+			walkTruncated.Store(true)
+			<-sem
+			return
+		}
 		if visit(p, d, nil) != nil || !d.IsDir() {
 			<-sem
 			return
@@ -603,6 +611,18 @@ func walkForLogsAndTemp(root string, env Env, isCovered func(string) bool) (file
 	wg.Wait()
 	return files, dirs
 }
+
+// discoverBudget is the longest the log and temp file search keeps walking
+// the filesystem. Past it the walk stops descending and the result is
+// partial (see DiscoverTruncated), so a listing always ends in minutes
+// however large or slow the tree is.
+var discoverBudget = 3 * time.Minute
+
+var walkTruncated atomic.Bool
+
+// DiscoverTruncated reports whether the last Discover or DiscoverLogsTemp
+// stopped walking at discoverBudget and so may have missed files.
+func DiscoverTruncated() bool { return walkTruncated.Load() }
 
 // walkReaders is how many directories walkForLogsAndTemp reads at once.
 const walkReaders = 64
