@@ -25,4 +25,4 @@
 
 ## WSL(Linux)
 
-- [ ] WSL2 안에서 디스크·정리·메모리 쓰기 — Linux 규칙·vhdx 안내·/proc 메모리 ([20261108-wsl.md](20261108-wsl.md)) — 설계: [design-wsl.md](../design-wsl.md)
+- [x] WSL2 안에서 디스크·정리·메모리 쓰기 — Linux 규칙·vhdx 안내·/proc 메모리 ([20261108-wsl.md](20261108-wsl.md)) — 설계: [design-wsl.md](../design-wsl.md)

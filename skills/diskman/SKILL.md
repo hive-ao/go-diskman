@@ -1,12 +1,12 @@
 ---
 name: diskman
-description: Use when the user asks why the disk or memory is full, what takes space or RAM, which cache can be cleaned, which app or Claude session holds memory, or wants processes terminated on this Mac. Reads disk usage and memory (read-only) and terminates processes; it never deletes files — deletion is always handed to the user as a command to run in a regular terminal.
+description: Use when the user asks why the disk or memory is full, what takes space or RAM, which cache can be cleaned, which app or Claude session holds memory, or wants processes terminated on this Mac or inside WSL2. Reads disk usage and memory (read-only) and terminates processes; it never deletes files — deletion is always handed to the user as a command to run in a regular terminal.
 ---
 
 # diskman
 
 디스크 사용량 트리, 지워도 되는 캐시 후보(`clean`), 메모리 점유와 프로세스 종료(`mem`)를 AI가 호출하는 CLI.
-macOS 전용. 세부 플래그는 `diskman <명령> --help`가 정본이다 — 여기에 옮겨 적지 않는다.
+macOS와 WSL2(Linux). WSL에서는 VM 안 디스크·프로세스만 보이고, WSL2면 결과 warnings에 vhdx 공간 회수 안내가 붙는다(Windows 쪽 공간은 사용자가 Windows에서 줄인다). 세부 플래그는 `diskman <명령> --help`가 정본이다 — 여기에 옮겨 적지 않는다.
 
 ## 사전 확인
 

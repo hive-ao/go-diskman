@@ -12,6 +12,7 @@
 - `--format json`으로 다른 프로그램이 소비할 수 있는 출력도 지원한다.
 - `diskman clean`: 지워도 되는 캐시·앱 데이터를 "지워도 되는 것 / 확인이 필요한 것"으로 나눠 보여 주고,
   체크리스트에서 고른 것만 지운다.
+- macOS와 WSL2(Linux)에서 돈다 — WSL에서는 Linux 기본 규칙·`/proc` 메모리를 쓰고, WSL2면 vhdx 공간 회수 안내를 붙인다([docs/design-wsl.md](docs/design-wsl.md)).
 
 ## 기술 스택
 
@@ -102,7 +103,7 @@ diskman mem kill 41993 8130          # PID 종료 (확인 후)
 - 앱은 `.app` 번들 이름으로, 번들이 없으면 `argv[0]` 이름으로 묶는다.
 - `mem kill`: `--agent`(AI 호출)에서는 `~/.config/hive-cli/allow.yaml`의 `diskman:` 목록에 `mem kill`이 있어야 실행된다(되돌릴 수 없는 작업이라 기본으로 막힘). 터미널에서 직접 쓰는 것은 그대로다. SIGTERM 후 5초 안에 끝나지 않으면 SIGKILL. `--app`은 앱 이름 완전 일치(대소문자 무시). 같은 사용자의 프로세스만
   종료할 수 있고 root(sudo)로는 실행을 거부한다. 종료는 `~/.local/state/diskman/mem-history.jsonl`에 남는다.
-- macOS 전용. 설계는 [docs/design-mem.md](docs/design-mem.md).
+- macOS·WSL2(Linux). Linux는 점유를 PSS(`/proc/<pid>/smaps_rollup`)로 재고 VM 안 프로세스만 보인다. 설계는 [docs/design-mem.md](docs/design-mem.md), [docs/design-wsl.md](docs/design-wsl.md).
 
 ## AI 에이전트 모드 (`--agent`)
 
