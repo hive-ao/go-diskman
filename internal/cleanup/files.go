@@ -38,7 +38,7 @@ func collectFiles(r *Rule, dir string, env Env, skipped *[]string) (Item, bool) 
 	cutoff := time.Now().Add(-time.Duration(r.OlderThan))
 	rootDev := deviceOf(dir)
 	it := Item{Rule: r, Status: StatusReady}
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	_ = diskusage.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}

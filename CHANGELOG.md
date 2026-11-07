@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-07
+
+- clean: 목록 단계의 디렉토리 열기(규칙 경로 펼치기·로그·임시 파일 찾기·크기 재기·JetBrains)에 시간 제한(2초 고정)을 둔다. macOS 개인정보 보호 폴더의 `open()`이 멈춰 `clean --agent`·MCP `clean_list`가 끝나지 않던 문제. 못 연 경로는 경고 한 줄씩(`건너뜀: <경로> — 2초 안에 열리지 않음…`)으로 알리고 나머지는 그대로 낸다.
+
 ## 2026-11-06
 
 - clean: 목록 단계의 외부 명령(`docker system df`, `lsof`)에 시간 제한(기본 10초, `clean.command_timeout`)을 두고, 응답 없는 Docker는 그 항목만 「확인 불가」로 낸다. `docker version` 데몬 검사(2초)는 실행당 한 번.

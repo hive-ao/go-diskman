@@ -95,9 +95,9 @@ func walkSkipping(path string, skip func(string) bool, skipped *int, visit func(
 	rootDev, haveRootDev := device(info)
 	mounts := cachedMountPoints()
 
-	err = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+	err = WalkDir(path, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if os.IsPermission(err) || os.IsNotExist(err) {
+			if os.IsPermission(err) || os.IsNotExist(err) || errors.Is(err, ErrBlocked) {
 				return nil
 			}
 			return err

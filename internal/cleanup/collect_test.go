@@ -5,8 +5,12 @@ package cleanup
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/syakuis/go-diskman/internal/diskusage"
 )
 
 // mkfile creates path (and parents) with size bytes.
@@ -157,5 +161,34 @@ func TestCollectMergesSameAppPaths(t *testing.T) {
 
 	if len(items) != 1 || len(items[0].Paths) != 2 || items[0].App != "Windsurf" {
 		t.Errorf("items = %+v, want one Windsurf item with both cache dirs", items)
+	}
+}
+
+// A directory whose open() hangs (a FIFO stands in) must not stop the
+// listing: its siblings are still found and the path is remembered.
+func TestCollectSurvivesHangingDirectory(t *testing.T) {
+	home := t.TempDir()
+	base := filepath.Join(home, "Library", "Application Support")
+	if err := syscall.Mkfifo(filepath.Join(base, "Hang"), 0o600); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	mkfile(t, filepath.Join(base, "Good", "Cache", "f"), 8192)
+	if err := syscall.Mkfifo(filepath.Join(base, "Hang"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := Env{Home: home, TmpDir: filepath.Join(home, "tmp")}
+
+	done := make(chan []match, 1)
+	go func() { done <- expand("~/Library/Application Support/*/*", env) }()
+	select {
+	case got := <-done:
+		if len(got) != 1 || got[0].path != filepath.Join(base, "Good", "Cache") {
+			t.Errorf("matches = %+v", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("expand did not finish")
+	}
+	if !slices.Contains(diskusage.Blocked(), filepath.Join(base, "Hang")) {
+		t.Errorf("Blocked() = %v", diskusage.Blocked())
 	}
 }

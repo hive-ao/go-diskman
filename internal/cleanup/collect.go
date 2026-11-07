@@ -58,10 +58,7 @@ type match struct {
 // expand resolves one rule path pattern into concrete matches.
 func expand(pattern string, env Env) []match {
 	pattern = env.expandHome(pattern)
-	found, err := filepath.Glob(pattern)
-	if err != nil {
-		return nil
-	}
+	found := diskusage.Glob(pattern)
 
 	parts := strings.Split(pattern, string(filepath.Separator))
 	wild := -1
@@ -167,7 +164,7 @@ func Collect(rules []Rule, env Env, providers map[string]Provider) ([]Item, []st
 // collectOlder groups the direct entries of dir whose newest mtime (anywhere
 // beneath them) is older than the rule's threshold into one item.
 func collectOlder(r *Rule, dir, app string, env Env, skipped *[]string) (Item, bool) {
-	entries, err := os.ReadDir(dir)
+	entries, err := diskusage.ReadDirLimited(dir)
 	if err != nil {
 		return Item{}, false
 	}
@@ -564,7 +561,7 @@ func walkForLogsAndTemp(root string, env Env, isCovered func(string) bool) (file
 		return nil
 	}
 
-	entries, err := os.ReadDir(root)
+	entries, err := diskusage.ReadDirLimited(root)
 	if err != nil {
 		return nil, nil
 	}
@@ -576,7 +573,7 @@ func walkForLogsAndTemp(root string, env Env, isCovered func(string) bool) (file
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			_ = filepath.WalkDir(child, visit)
+			_ = diskusage.WalkDir(child, visit)
 		}(filepath.Join(root, e.Name()))
 	}
 	wg.Wait()

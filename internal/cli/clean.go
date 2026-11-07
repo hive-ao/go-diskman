@@ -18,6 +18,7 @@ import (
 	"github.com/syakuis/go-diskman/internal/cleanup"
 	"github.com/syakuis/go-diskman/internal/cli/cliutil"
 	"github.com/syakuis/go-diskman/internal/config"
+	"github.com/syakuis/go-diskman/internal/diskusage"
 	"github.com/syakuis/go-diskman/internal/output"
 	"github.com/syakuis/go-diskman/internal/progress"
 	"github.com/syakuis/go-diskman/internal/tui"
@@ -134,11 +135,22 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 	for _, s := range skipped {
 		st.warn(errOut, "건너뜀: %s", s)
 	}
+	warned := map[string]bool{}
+	warnBlocked := func() {
+		for _, p := range diskusage.Blocked() {
+			if !warned[p] {
+				warned[p] = true
+				st.warn(errOut, "건너뜀: %s — %d초 안에 열리지 않음(macOS 개인정보 보호 폴더일 수 있음)", p, int(diskusage.OpenTimeout.Seconds()))
+			}
+		}
+	}
+	warnBlocked()
 
 	if opts.discover {
 		line := progress.Start(os.Stderr, showProgress, waitLine("규칙에 없는 큰 디렉토리 찾는 중"))
 		found := cleanup.Discover(env, items)
 		line.Stop()
+		warnBlocked()
 		if st.agent {
 			if found == nil {
 				found = []cleanup.Discovered{}
@@ -176,6 +188,7 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 		line := progress.Start(os.Stderr, showProgress, waitLine("규칙에 없는 로그·임시 파일 찾는 중"))
 		unruled = cleanup.DiscoverLogsTemp(env, items)
 		line.Stop()
+		warnBlocked()
 	}
 
 	if st.agent {

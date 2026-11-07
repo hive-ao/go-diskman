@@ -3,10 +3,11 @@
 package cleanup
 
 import (
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
+
+	"github.com/syakuis/go-diskman/internal/diskusage"
 )
 
 // DefaultProviders returns the providers the builtin rules refer to by
@@ -45,7 +46,7 @@ func (jetbrainsProvider) Collect(rule *Rule, env Env) ([]Item, error) {
 		"Library/Logs/JetBrains",
 	} {
 		root := filepath.Join(env.Home, rel)
-		entries, err := os.ReadDir(root)
+		entries, err := diskusage.ReadDirLimited(root)
 		if err != nil {
 			continue
 		}
