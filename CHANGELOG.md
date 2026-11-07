@@ -4,6 +4,8 @@
 
 - clean: Linux(WSL) 기본 규칙 `rules/linux.yaml`을 추가하고 기본 규칙 파일을 OS별로 나눴다. 규칙의 `os`가 비면 실행 OS로 본다. Linux의 사용 중 표시는 `lsof` 대신 `/proc/<pid>/fd`를 읽는다.
 
+- WSL2 판별(`internal/platform`)과 vhdx 공간 회수 안내: WSL2에서 `clean`(목록·삭제 결과)과 기본 트리 스캔 끝에 「지워도 C: 여유 공간이 바로 늘지 않음」 한 줄을 붙인다(`--agent`·봉투는 warnings, `--format json`은 stderr). 맥·일반 Linux는 출력 그대로. `build.sh`가 linux amd64·arm64도 `dist/`에 만든다.
+
 ## 2026-11-07
 
 - clean: 로그·임시 파일 찾기($HOME 걷기)에 전체 시간 상한(3분)을 둔다. 넘기면 더 내려가지 않고 「일부만 찾음」 경고를 낸다. 목록 단계가 최악에도 수 분 안에 끝나게 한다.
