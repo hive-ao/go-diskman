@@ -1,0 +1,70 @@
+# WSL(Linux)에서 쓰기
+
+diskman을 Windows의 WSL2 배포판 안에서 Linux 바이너리로 쓴다 — 디스크 트리·정리(`clean`)·메모리(`mem`) 전부.
+사람 결정(2026-11-08, 할일 `#2cfb6e6e`): 「윈도우 버전이 아닌 윈도우 wsl 버전이 필요한거다」, 범위는 디스크·정리(Linux 규칙과 vhdx 안내)·메모리 보기·종료(/proc).
+
+## 비목표
+
+- Windows 네이티브(`diskman.exe`). `GOOS=windows`는 `scan.go`(`syscall.Stat_t`)·`volume.go`(`unix.Statfs`)에서 빌드되지 않고, 그대로 둔다.
+- WSL 밖(Windows 쪽 `C:`·`/mnt/c`)의 정리. `/mnt/c`는 다른 장치라 트리 스캔도 넘지 않는다(마운트 경계, `docs/design.md`).
+- vhdx를 diskman이 줄이는 것. Windows 쪽 명령이라 사람에게 명령만 건넨다.
+
+## 판별
+
+- Linux 빌드에서 `/proc/sys/kernel/osrelease`에 `microsoft`(대소문자 무시)가 있으면 WSL, 그중 `WSL2`가 있으면 WSL2.
+- 배포판 이름은 환경 변수 `WSL_DISTRO_NAME`(없으면 `<배포판>` 자리표시).
+- 판별은 `internal/platform` 한 곳에 둔다 — `cli`만 부른다(도메인 패키지는 모른다).
+
+## vhdx 안내
+
+WSL2 디스크는 Windows에서 `ext4.vhdx` 파일 하나다. 안에서 지워도 `C:` 여유 공간은 자동으로 늘지 않는다(sparse 모드가 아니면).
+
+- WSL2에서 돌 때 `clean`(목록·삭제 결과)과 기본 트리 스캔 결과에 안내 한 줄을 붙인다 — `--agent`·json은 warnings, 사람 화면은 끝 한 줄.
+- 문구: `WSL 디스크(ext4.vhdx)는 지워도 C: 여유 공간이 바로 늘지 않음 — Windows에서: wsl --shutdown; wsl --manage <배포판> --set-sparse true`.
+- diskman은 이 명령을 실행하지 않는다. `human_command`(정리 삭제 명령)에는 섞지 않는다.
+
+## 정리 규칙
+
+- 기본 규칙 파일을 OS별로 둔다 — `rules/default.yaml`(darwin, 지금 것), `rules/linux.yaml`(새로). 실행 OS의 파일만 읽는다.
+- 규칙의 `os`가 비면 **실행 OS**로 본다(지금은 darwin으로 본다). 기본 규칙은 파일로 이미 갈리고, 사용자 규칙은 쓴 맥락의 OS가 기본이다.
+  `os`를 적은 사용자 규칙은 지금처럼 그 OS에서만 쓴다.
+- `linux.yaml` 규칙(같은 id면 사용자 설정이 그대로 덮는다). 경로는 각 도구의 Linux 기본값(XDG):
+
+| id | 경로·방식 | macOS와 |
+|---|---|---|
+| go-build-cache | `~/.cache/go-build`, `go clean -cache` | 경로만 다름 |
+| docker-build-cache·docker-unused-images | 제공자, `requires: docker` | 같음 |
+| npm-cache·npx-cache | `~/.npm/_cacache`·`~/.npm/_npx` | 같음 |
+| gradle-caches·gradle-daemon-old·gradle-daemon-logs·gradle-worker-classpath | `~/.gradle/…` | 같음 |
+| uv-cache | `~/.cache/uv` | 같음 |
+| pnpm-store | `~/.local/share/pnpm/store`, `pnpm store prune` | 경로만 다름 |
+| homebrew-cache | `~/.cache/Homebrew`(Linuxbrew) | 경로만 다름 |
+| trash | `~/.local/share/Trash` | 경로만 다름 |
+| go-mod-cache | `~/go/pkg/mod`, `go clean -modcache` | 같음 |
+| playwright-browsers | `~/.cache/ms-playwright`·`~/.cache/ms-playwright-mcp` | 경로만 다름 |
+| puppeteer-browsers | `~/.cache/puppeteer` | 같음 |
+| tmp-old | `/tmp` | 경로만 다름 |
+
+  group·action·older_than·reason·regen은 macOS 규칙 것을 그대로 옮기고, 경로가 다른 것은 reason에 Linux 경로 근거(도구의 XDG 기본값)를 적는다.
+- 넣지 않는 것: chrome·edge·jetbrains(캐시·로그·옛 버전)·electron(두 규칙)·vscode-vsix·google-drive-logs·user-logs·jdtls — 이 앱들은 WSL에선 Windows 쪽에 있다.
+  WSL에만 있는 후보(`~/.vscode-server` 옛 버전 등)는 사람 WSL에서 실제 모양을 본 뒤 따로 더한다.
+- 안전장치: 허용 루트는 `$HOME`과 `Env.TmpDir`(Linux `/tmp`) — 이미 `DefaultEnv`가 `/private/tmp`가 없으면 `/tmp`를 쓴다. 금지 경로의 `~/Library…`는 Linux에서 무의미하지만 그대로 둔다.
+- 쓰는 중 표시: Linux는 `lsof` 대신 `/proc/<pid>/fd`의 링크를 읽는다(내 uid 프로세스만). WSL 배포판에 `lsof`가 없는 경우가 흔하고, `/proc`는 늘 있다.
+  읽기 실패는 지금 `lsof` 실패와 같게 다룬다(사용 중 쪽).
+
+## 메모리 (`mem`)
+
+`System` 인터페이스(`memusage.go`)의 Linux 구현 `system_linux.go`. 종료(`kill.go`, SIGTERM→SIGKILL)·앱 묶기·대상 해석은 그대로 쓴다.
+
+- 프로세스 점유(`Footprint`)는 **PSS**(`/proc/<pid>/smaps_rollup`의 `Pss:`) — 공유 메모리를 나눠 세어 합계가 중복 집계되지 않는다는 점에서
+  macOS `phys_footprint`에 가장 가깝다. RSS는 공유분을 중복으로 세어 쓰지 않는다. 읽을 수 없는(남의) 프로세스는 nil — macOS와 같다.
+- 프로세스 정보: `/proc/<pid>/stat`(ppid·상태 Z·시작 시각·utime+stime), `status`(Uid), `exe`·`cwd` 링크, `comm`(이름).
+- 시스템 현황(`Stats`): `/proc/meminfo` — Total=MemTotal, Used=MemTotal−MemAvailable, Cached=Cached+Buffers, Free=MemFree,
+  App=AnonPages, Swap=SwapTotal/SwapTotal−SwapFree. Wired·Compressed는 Linux에 같은 값이 없어 0이고 화면에서 감춘다.
+- WSL이면 결과에 「WSL VM 안 메모리만 보인다(Windows 쪽 프로세스는 없음)」 안내를 붙인다 — warnings·사람 화면 한 줄.
+- `/proc` 파싱은 OS 태그 없는 파일의 순수 함수로 두어 맥에서도 고정 입력(testdata)으로 테스트한다.
+
+## 빌드
+
+- `build.sh`가 `linux/amd64`·`linux/arm64`도 `dist/`에 만든다. 설치는 지금처럼 실행 OS·아키텍처 것.
+- 맥에서 검증은 교차 빌드와 OS 태그 없는 파서 테스트까지다. 실제 WSL 확인은 사람이 한다.

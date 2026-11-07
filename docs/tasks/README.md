@@ -22,3 +22,7 @@
 ## 허용 목록·MCP
 
 - [x] `--agent` `mem kill` 허용 목록 (사람 결정 2026-11-04·05) — 설계: [design-agent.md](../design-agent.md) 「`mem kill` 허용 목록」, MCP: `hive-ao/go-mcp-server` `services/diskman-mcp`
+
+## WSL(Linux)
+
+- [ ] WSL2 안에서 디스크·정리·메모리 쓰기 — Linux 규칙·vhdx 안내·/proc 메모리 ([20261108-wsl.md](20261108-wsl.md)) — 설계: [design-wsl.md](../design-wsl.md)
