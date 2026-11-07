@@ -10,8 +10,14 @@ import (
 )
 
 func TestDefaultRulesValid(t *testing.T) {
+	for goos, data := range map[string][]byte{"darwin": darwinRules, "linux": linuxRules} {
+		t.Run(goos, func(t *testing.T) { checkDefaultRules(t, data) })
+	}
+}
+
+func checkDefaultRules(t *testing.T, data []byte) {
 	var rules []Rule
-	if err := yaml.Unmarshal(builtinRules, &rules); err != nil {
+	if err := yaml.Unmarshal(data, &rules); err != nil {
 		t.Fatal(err)
 	}
 	if len(rules) == 0 {

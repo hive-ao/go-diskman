@@ -5,6 +5,7 @@ package cleanup
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -135,5 +136,35 @@ func TestParseDuration(t *testing.T) {
 	}
 	if _, err := parseDuration("soon"); err == nil {
 		t.Error("parseDuration(\"soon\") must fail")
+	}
+}
+
+func TestEmptyOSMeansRunningOS(t *testing.T) {
+	env := testEnv(t)
+	other := "linux"
+	if runtime.GOOS == "linux" {
+		other = "darwin"
+	}
+	data := "- {id: mine, group: safe, action: contents, paths: [/x], reason: r}\n" +
+		"- {id: theirs, group: safe, action: contents, paths: [/x], reason: r, os: " + other + "}\n"
+	rules, err := loadRules([]byte(data), env, lookAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rules) != 1 || rules[0].ID != "mine" {
+		t.Errorf("rules = %+v, want only the rule without os", rules)
+	}
+}
+
+func TestBuiltinRulesForRunningOS(t *testing.T) {
+	if len(builtinRulesFor(runtime.GOOS)) == 0 {
+		t.Skipf("no builtin catalog for %s", runtime.GOOS)
+	}
+	rules, err := loadRules(builtinRulesFor(runtime.GOOS), testEnv(t), lookAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rules) == 0 {
+		t.Errorf("builtin catalog for %s yields no rules", runtime.GOOS)
 	}
 }

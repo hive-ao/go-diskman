@@ -16,12 +16,31 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// 기본 규칙은 OS별 파일이다: default.yaml은 darwin, linux.yaml은 linux.
+//
 //go:embed rules/default.yaml
-var builtinRules []byte
+var darwinRules []byte
 
-// LoadRules merges the builtin catalog with the user's rules.yaml in
+//go:embed rules/linux.yaml
+var linuxRules []byte
+
+// builtinRulesFor returns the builtin catalog for goos; an OS without a
+// catalog gets an empty one.
+func builtinRulesFor(goos string) []byte {
+	switch goos {
+	case "darwin":
+		return darwinRules
+	case "linux":
+		return linuxRules
+	}
+	return nil
+}
+
+// LoadRules merges the builtin catalog of the running OS with the user's
+// rules.yaml in
 // env.ConfigDir. A user rule replaces the builtin rule with the same ID.
-// Disabled rules, rules for another OS and rules whose `requires` tool is
+// A rule without `os` applies to the running OS. Disabled rules, rules for
+// another OS and rules whose `requires` tool is
 // not on PATH are dropped.
 //
 // A user file that does not parse, has an unknown key or an invalid rule
@@ -29,7 +48,7 @@ var builtinRules []byte
 // error, and callers must not delete anything in that state — a typo could
 // otherwise widen a rule or re-enable a rule the user disabled.
 func LoadRules(env Env) ([]Rule, error) {
-	return loadRules(builtinRules, env, func(name string) bool {
+	return loadRules(builtinRulesFor(runtime.GOOS), env, func(name string) bool {
 		_, err := exec.LookPath(name)
 		return err == nil
 	})
@@ -76,7 +95,7 @@ func loadRules(builtin []byte, env Env, hasTool func(string) bool) ([]Rule, erro
 		}
 		goos := r.OS
 		if goos == "" {
-			goos = "darwin"
+			goos = runtime.GOOS
 		}
 		if goos != runtime.GOOS {
 			continue

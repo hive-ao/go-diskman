@@ -5,24 +5,7 @@ package cleanup
 import (
 	"bytes"
 	"fmt"
-	"os"
-	"strconv"
-	"time"
 )
-
-// OpenFiles returns the paths of every file the current user's processes
-// have open, via `lsof -u <uid> -Fn -w`. A timeout of zero or less means
-// DefaultCommandTimeout; lsof running longer is killed and reported as an
-// error, which MarkInUse treats like any other lsof failure.
-func OpenFiles(timeout time.Duration) ([]string, error) {
-	out, err := runLimited(timeoutOrDefault(timeout), "lsof", "-u", strconv.Itoa(os.Getuid()), "-Fn", "-w")
-	// lsof exits 1 when some processes could not be inspected but still
-	// prints what it found; only treat it as failure when nothing came back.
-	if err != nil && len(out) == 0 {
-		return nil, err
-	}
-	return parseLsof(out), nil
-}
 
 // parseLsof extracts the names from lsof's -F field output ("n" lines).
 func parseLsof(out []byte) []string {
@@ -36,7 +19,7 @@ func parseLsof(out []byte) []string {
 }
 
 // MarkInUse marks ready items as StatusInUse when any open file lies under
-// one of their paths. If lsof failed (lsofErr != nil), items tied to an app
+// one of their paths. If the open-file lookup failed (lsofErr != nil), items tied to an app
 // are marked in use, so the failure skips deletions rather than risking a
 // running app's cache.
 func MarkInUse(items []Item, openFiles []string, lsofErr error) {
