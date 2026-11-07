@@ -23,3 +23,20 @@ func TestHumanMemOutputStripsControlCharacters(t *testing.T) {
 		t.Errorf("control characters reached the terminal output: %q", buf.String())
 	}
 }
+
+func TestWriteMemHidesZeroCompressed(t *testing.T) {
+	var buf bytes.Buffer
+	if err := WriteMem(&buf, FormatHuman, MemData{Stats: memusage.Stats{Total: 1 << 30}}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "압축기") {
+		t.Errorf("zero compressed must be hidden: %q", buf.String())
+	}
+	buf.Reset()
+	if err := WriteMem(&buf, FormatHuman, MemData{Stats: memusage.Stats{Total: 1 << 30, Compressed: 1 << 20}}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "압축기") {
+		t.Errorf("compressed must show when non-zero: %q", buf.String())
+	}
+}

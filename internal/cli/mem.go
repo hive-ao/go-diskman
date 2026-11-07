@@ -110,9 +110,18 @@ func runMem(cmd *cobra.Command, opts memOptions, st *state) error {
 	}
 	data := output.MemData{Stats: stats, Apps: apps, SampleSeconds: opts.sample}
 	if st.agent {
+		st.noticeWSLMem(nil, true)
 		return cliutil.WriteOK(cmd.OutOrStdout(), data, st.warnings)
 	}
-	return output.WriteMem(cmd.OutOrStdout(), output.Format(opts.format), data)
+	if err := output.WriteMem(cmd.OutOrStdout(), output.Format(opts.format), data); err != nil {
+		return err
+	}
+	if output.Format(opts.format) == output.FormatJSON {
+		st.noticeWSLMem(cmd.ErrOrStderr(), false)
+	} else {
+		st.noticeWSLMem(cmd.OutOrStdout(), false)
+	}
+	return nil
 }
 
 func runKill(cmd *cobra.Command, args []string, opts killOptions, st *state) error {

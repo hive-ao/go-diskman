@@ -136,3 +136,25 @@ func TestRootScanNoNoticeOffWSL2(t *testing.T) {
 		t.Errorf("unexpected notice: %q", out.String())
 	}
 }
+
+func TestWSLMemNotice(t *testing.T) {
+	fakePlatform(t, platform.Info{WSL: true})
+	if !strings.Contains(wslMemNotice(), "WSL VM 안 메모리만") {
+		t.Errorf("notice = %q", wslMemNotice())
+	}
+	var out bytes.Buffer
+	st := &state{}
+	st.noticeWSLMem(&out, false)
+	if !strings.Contains(out.String(), "WSL VM") {
+		t.Errorf("human notice not written: %q", out.String())
+	}
+	agent := &state{agent: true}
+	agent.noticeWSLMem(nil, true)
+	if len(agent.warnings) != 1 {
+		t.Errorf("agent warnings = %v", agent.warnings)
+	}
+	fakePlatform(t, platform.Info{})
+	if wslMemNotice() != "" {
+		t.Error("non-WSL must not get the notice")
+	}
+}

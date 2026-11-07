@@ -78,6 +78,29 @@ func (s *state) noticeVHDX(w io.Writer, inEnvelope bool) {
 	fmt.Fprintln(w, msg)
 }
 
+// wslMemNotice returns the one-line note that mem sees only the WSL VM, or ""
+// outside WSL.
+func wslMemNotice() string {
+	if !detectPlatform().WSL {
+		return ""
+	}
+	return "WSL VM 안 메모리만 보임 — Windows 쪽 프로세스는 목록에 없음"
+}
+
+// noticeWSLMem adds the WSL memory note like noticeVHDX does: warnings in
+// agent mode or inEnvelope, else one line on w.
+func (s *state) noticeWSLMem(w io.Writer, inEnvelope bool) {
+	msg := wslMemNotice()
+	if msg == "" {
+		return
+	}
+	if s.agent || inEnvelope {
+		s.warnings = append(s.warnings, msg)
+		return
+	}
+	fmt.Fprintln(w, msg)
+}
+
 // hasAgentFlag scans raw arguments for --agent. cobra reports parse errors
 // before any command runs, so Execute needs this to render them as JSON.
 func hasAgentFlag(args []string) bool {

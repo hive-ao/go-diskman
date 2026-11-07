@@ -52,8 +52,14 @@ func WriteMem(w io.Writer, format Format, d MemData) error {
 	}
 
 	s := d.Stats
-	fmt.Fprintf(w, "메모리 %s   사용 %s · 파일 캐시 %s · 여유 %s   (압축기 %s · 스왑 %s)  ※ 근사치\n\n",
-		size(s.Total), size(s.Used), size(s.Cached), size(s.Free), size(s.Compressed), size(s.SwapUsed))
+	// Compressed is 0 where the OS has no such counter (Linux): leave it out
+	// instead of printing a misleading zero.
+	detail := "스왑 " + size(s.SwapUsed)
+	if s.Compressed > 0 {
+		detail = "압축기 " + size(s.Compressed) + " · " + detail
+	}
+	fmt.Fprintf(w, "메모리 %s   사용 %s · 파일 캐시 %s · 여유 %s   (%s)  ※ 근사치\n\n",
+		size(s.Total), size(s.Used), size(s.Cached), size(s.Free), detail)
 	header := fmt.Sprintf(" %-34s %10s  %s", "앱", "점유", "프로세스")
 	if d.SampleSeconds > 0 {
 		header += fmt.Sprintf("   CPU(%d초간)", d.SampleSeconds)
