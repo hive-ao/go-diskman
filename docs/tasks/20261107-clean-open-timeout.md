@@ -45,4 +45,12 @@
 
 ## 진행 상태
 
-- [ ] 구현·검증·설치 — 할일 `#dd4b3d97`
+- [x] 구현·검증·설치 — 할일 `#dd4b3d97`, 커밋 6d978f4·b80c439(걷기 64개 동시 읽기). 설치본 `clean --agent --dry-run` 32초, ok, 막힌 폴더 482곳
+- [ ] 막힌 폴더 경고를 한 줄 요약 + `blocked_dirs` 데이터로 — 아래 「후속: 경고 요약」
+
+## 후속: 경고 요약
+
+- 지금: `internal/cli/clean.go`가 막힌 경로마다 `st.warn` 한 줄 → 이 맥에서 warnings 482줄. MCP `clean_list`·에이전트가 그 전부를 읽는다.
+- 정한 것: 설계 「크기 계산」 그대로 — 경고는 요약 한 줄(N곳 + 앞 3곳), 전체 목록은 `--agent` 봉투 data와 `--format json`에 `blocked_dirs`
+  (홈은 `~`, 정렬). 사람 화면(TUI·human dry-run)은 요약 한 줄만. 막힌 곳이 0이면 경고·필드 없음(필드는 `omitempty`).
+- 완료 기준: 설치본 `diskman clean --agent --dry-run`의 warnings에 막힘 관련 줄이 1줄, `data.blocked_dirs` 길이 = 막힌 곳 수; 테스트 통과.
