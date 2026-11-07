@@ -565,20 +565,47 @@ func walkForLogsAndTemp(root string, env Env, isCovered func(string) bool) (file
 	if err != nil {
 		return nil, nil
 	}
-	sem := make(chan struct{}, runtime.NumCPU())
+
+	// Directories are read concurrently, up to walkReaders at a time. A
+	// blocked directory holds its reader for the whole open timeout, so a
+	// walk that reads one directory at a time would pay that timeout once
+	// per blocked directory in series.
+	sem := make(chan struct{}, walkReaders)
 	var wg sync.WaitGroup
-	for _, e := range entries {
+	var walk func(p string, d fs.DirEntry)
+	// spawn takes a reader slot for the entry it starts; walk gives the
+	// slot back once the entry's directory has been read.
+	spawn := func(p string, d fs.DirEntry) {
+		sem <- struct{}{}
 		wg.Add(1)
-		go func(child string) {
+		go func() {
 			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			_ = diskusage.WalkDir(child, visit)
-		}(filepath.Join(root, e.Name()))
+			walk(p, d)
+		}()
+	}
+	walk = func(p string, d fs.DirEntry) {
+		if visit(p, d, nil) != nil || !d.IsDir() {
+			<-sem
+			return
+		}
+		kids, err := diskusage.ReadDirLimited(p)
+		<-sem
+		if err != nil {
+			return
+		}
+		for _, k := range kids {
+			spawn(filepath.Join(p, k.Name()), k)
+		}
+	}
+	for _, e := range entries {
+		spawn(filepath.Join(root, e.Name()), e)
 	}
 	wg.Wait()
 	return files, dirs
 }
+
+// walkReaders is how many directories walkForLogsAndTemp reads at once.
+const walkReaders = 64
 
 // measureDirs measures dirs in parallel and returns the sizes that reach min.
 func measureDirs(dirs []string, ex *Excluder, kind string, min int64) []Discovered {
