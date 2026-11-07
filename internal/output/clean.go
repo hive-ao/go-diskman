@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -53,16 +54,45 @@ type CleanListData struct {
 	// Unruled lists log and temporary candidates no rule covers. They are
 	// for reference only: nothing in it can be selected or deleted.
 	Unruled []cleanup.Discovered `json:"unruled"`
+	// BlockedDirs lists the directories that did not open within the time
+	// limit and were skipped (sorted, home as "~"). Absent when there are none.
+	BlockedDirs []string `json:"blocked_dirs,omitempty"`
+}
+
+// blockedExamples is how many blocked directories BlockedSummary names.
+const blockedExamples = 3
+
+// BlockedDirs shortens each path's home prefix to "~", keeping the order.
+func BlockedDirs(paths []string, home string) []string {
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		if rest, ok := strings.CutPrefix(p, home+string(filepath.Separator)); ok && home != "" {
+			p = "~/" + rest
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// BlockedSummary is the one-line warning for directories that did not open
+// in time: the count and the first few. paths must not be empty.
+func BlockedSummary(paths []string, home string) string {
+	short := BlockedDirs(paths, home)
+	if len(short) > blockedExamples {
+		short = short[:blockedExamples]
+	}
+	return fmt.Sprintf("건너뜀: 2초 안에 열리지 않은 폴더 %d곳(macOS 개인정보 보호 폴더일 수 있음) — 예: %s",
+		len(paths), strings.Join(short, ", "))
 }
 
 // CleanList builds the JSON shape of the candidate list, safe items first.
 // unruled is the reference list of log and temporary candidates no rule
 // covers.
-func CleanList(items []cleanup.Item, refilled int64, unruled []cleanup.Discovered) CleanListData {
+func CleanList(items []cleanup.Item, refilled int64, unruled []cleanup.Discovered, blocked []string) CleanListData {
 	if unruled == nil {
 		unruled = []cleanup.Discovered{}
 	}
-	out := CleanListData{Refilled: refilled, Items: []CleanItem{}, Unruled: unruled}
+	out := CleanListData{Refilled: refilled, Items: []CleanItem{}, Unruled: unruled, BlockedDirs: blocked}
 	for _, it := range SortByGroup(items) {
 		out.Items = append(out.Items, CleanItem{
 			ID: it.Rule.ID, Name: it.Rule.Name, Group: it.Rule.Group, Paths: it.Paths, Label: it.Label,
@@ -110,11 +140,11 @@ func SortByGroup(items []cleanup.Item) []cleanup.Item {
 // followed by the unruled log and temporary candidates for reference.
 // refilled is the space that came back since the last cleanup; home
 // shortens paths to "~".
-func WriteCleanList(w io.Writer, format Format, items []cleanup.Item, refilled int64, unruled []cleanup.Discovered, home string) error {
+func WriteCleanList(w io.Writer, format Format, items []cleanup.Item, refilled int64, unruled []cleanup.Discovered, blocked []string, home string) error {
 	items = SortByGroup(items)
 	switch format {
 	case FormatJSON:
-		out := CleanList(items, refilled, unruled)
+		out := CleanList(items, refilled, unruled, BlockedDirs(blocked, home))
 		enc := json.NewEncoder(w)
 		enc.SetEscapeHTML(false)
 		enc.SetIndent("", "  ")

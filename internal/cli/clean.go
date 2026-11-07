@@ -135,16 +135,15 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 	for _, s := range skipped {
 		st.warn(errOut, "건너뜀: %s", s)
 	}
-	warned := map[string]bool{}
-	warnBlocked := func() {
-		for _, p := range diskusage.Blocked() {
-			if !warned[p] {
-				warned[p] = true
-				st.warn(errOut, "건너뜀: %s — %d초 안에 열리지 않음(macOS 개인정보 보호 폴더일 수 있음)", p, int(diskusage.OpenTimeout.Seconds()))
-			}
+	// warnBlocked reports the directories that timed out as one warning and
+	// returns them; call it once, after the listing is complete.
+	warnBlocked := func() []string {
+		blocked := diskusage.Blocked()
+		if len(blocked) > 0 {
+			st.warn(errOut, "%s", output.BlockedSummary(blocked, env.Home))
 		}
+		return blocked
 	}
-	warnBlocked()
 
 	if opts.discover {
 		line := progress.Start(os.Stderr, showProgress, waitLine("규칙에 없는 큰 디렉토리 찾는 중"))
@@ -173,6 +172,7 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 	refilled := cleanup.Refilled(last, items)
 
 	if opts.yes {
+		warnBlocked()
 		jsonOut := opts.format == "json"
 		run, err := deleteItems(out, items, env, providers, showProgress, jsonOut)
 		if err == nil && jsonOut {
@@ -188,19 +188,19 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 		line := progress.Start(os.Stderr, showProgress, waitLine("규칙에 없는 로그·임시 파일 찾는 중"))
 		unruled = cleanup.DiscoverLogsTemp(env, items)
 		line.Stop()
-		warnBlocked()
 	}
+	blocked := warnBlocked()
 
 	if st.agent {
 		return cliutil.WriteOK(out, struct {
 			output.CleanListData
 			HumanCommand string `json:"human_command"`
-		}{output.CleanList(items, refilled, unruled), humanDeleteCommand(safeReadyIDs(items))}, st.warnings)
+		}{output.CleanList(items, refilled, unruled, output.BlockedDirs(blocked, env.Home)), humanDeleteCommand(safeReadyIDs(items))}, st.warnings)
 	}
 
 	interactive := isatty.IsTerminal(os.Stdout.Fd()) && isatty.IsTerminal(os.Stdin.Fd())
 	if opts.dryRun || opts.format != "human" || !interactive {
-		return output.WriteCleanList(out, output.Format(opts.format), items, refilled, unruled, env.Home)
+		return output.WriteCleanList(out, output.Format(opts.format), items, refilled, unruled, blocked, env.Home)
 	}
 
 	selected, ok, err := tui.Select(items, refilled, env.Home, output.UnruledSummary(unruled))

@@ -22,7 +22,7 @@ func cleanItems() []cleanup.Item {
 
 func TestWriteCleanListGroups(t *testing.T) {
 	var buf bytes.Buffer
-	if err := WriteCleanList(&buf, FormatHuman, cleanItems(), 0, nil, "/h"); err != nil {
+	if err := WriteCleanList(&buf, FormatHuman, cleanItems(), 0, nil, nil, "/h"); err != nil {
 		t.Fatal(err)
 	}
 	out := buf.String()
@@ -40,7 +40,7 @@ func TestWriteCleanListGroups(t *testing.T) {
 
 func TestWriteCleanListJSON(t *testing.T) {
 	var buf bytes.Buffer
-	if err := WriteCleanList(&buf, FormatJSON, cleanItems(), 5, nil, "/h"); err != nil {
+	if err := WriteCleanList(&buf, FormatJSON, cleanItems(), 5, nil, nil, "/h"); err != nil {
 		t.Fatal(err)
 	}
 	var got struct {
@@ -69,7 +69,7 @@ func unruledItems(n int) []cleanup.Discovered {
 
 func TestWriteCleanListShowsUnruled(t *testing.T) {
 	var buf bytes.Buffer
-	if err := WriteCleanList(&buf, FormatHuman, cleanItems(), 0, unruledItems(2), "/h"); err != nil {
+	if err := WriteCleanList(&buf, FormatHuman, cleanItems(), 0, unruledItems(2), nil, "/h"); err != nil {
 		t.Fatal(err)
 	}
 	out := buf.String()
@@ -97,11 +97,31 @@ func TestWriteUnruledCapsAndHints(t *testing.T) {
 }
 
 func TestCleanListJSONHasUnruledArray(t *testing.T) {
-	b, err := json.Marshal(CleanList(cleanItems(), 0, nil))
+	b, err := json.Marshal(CleanList(cleanItems(), 0, nil, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(b), `"unruled":[]`) {
 		t.Errorf("unruled must be an empty array, not null: %s", b)
+	}
+}
+
+func TestBlockedSummaryNamesFirstThree(t *testing.T) {
+	paths := []string{"/h/Library/Mail", "/h/Library/Safari", "/h/Library/Photos", "/h/Library/Zed", "/other/x"}
+	got := BlockedSummary(paths, "/h")
+	want := "건너뜀: 2초 안에 열리지 않은 폴더 5곳(macOS 개인정보 보호 폴더일 수 있음) — 예: ~/Library/Mail, ~/Library/Safari, ~/Library/Photos"
+	if got != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+}
+
+func TestCleanListBlockedDirsOmittedWhenEmpty(t *testing.T) {
+	empty, _ := json.Marshal(CleanList(cleanItems(), 0, nil, nil))
+	if strings.Contains(string(empty), "blocked_dirs") {
+		t.Errorf("blocked_dirs must be absent when nothing is blocked: %s", empty)
+	}
+	b, _ := json.Marshal(CleanList(cleanItems(), 0, nil, BlockedDirs([]string{"/h/Library/Mail"}, "/h")))
+	if !strings.Contains(string(b), `"blocked_dirs":["~/Library/Mail"]`) {
+		t.Errorf("blocked_dirs missing: %s", b)
 	}
 }
