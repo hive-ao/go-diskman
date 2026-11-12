@@ -458,6 +458,7 @@ clean:
 | `uv-cache` | `~/.cache/uv` contents (3.9GB) | 파이썬 패키지 캐시 |
 | `pnpm-store` | `pnpm store prune`, `estimate: max` (`~/Library/pnpm/store`, 최대 2.3GB) | 참조 없는 패키지만 제거 |
 | `chrome-cache`, `edge-cache` | `~/Library/Caches/Google`, `~/Library/Caches/Microsoft Edge` contents (7.2GB) | 브라우저 HTTP 캐시 |
+| `chrome-code-sign-clone` | `$USER_X_DIR/com.google.Chrome.code_sign_clone` 아래 1일 이상 된 항목 (`older_than`, 열린 사본은 사용 중 판정으로 제외) | Chrome 강제 종료·업데이트 때 남는 앱 사본. `$USER_X_DIR`은 `getconf DARWIN_USER_TEMP_DIR`의 형제 `X`(`Env.UserXDir`)이며 안전장치는 그 폴더 아래만 허용한다 |
 | `jetbrains-caches` | `~/Library/Caches/JetBrains/*` contents, app: IntelliJ (3.5GB) | 인덱스 캐시. 재인덱싱 |
 | `electron-app-cache` | `~/Library/Application Support/*/Cache`, `…/*/Code Cache`, `…/*/GPUCache`, `…/*/CachedData` (경로 4개), marker로 Electron 확인, app `{1}` (약 4GB) | Chromium HTTP·코드 캐시 |
 | `vscode-vsix-cache` | `~/Library/Application Support/*/CachedExtensionVSIXs` contents (약 600MB) | 설치 끝난 확장의 설치 파일 |

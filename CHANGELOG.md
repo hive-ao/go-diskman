@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-12
+
+- clean: macOS Chrome이 사용자 임시 영역(`X` 폴더)에 남기는 코드 서명 사본(`com.google.Chrome.code_sign_clone`)을 지우는 기본 규칙 `chrome-code-sign-clone`(safe)을 추가했다. 1일 이상 쓰이지 않았고 열려 있지 않은 사본만 대상이다. 안전장치는 `X` 폴더 아래(폴더 자체는 제외)만 추가로 허용한다.
+
 ## 2026-11-08
 
 - clean: Linux(WSL) 기본 규칙 `rules/linux.yaml`을 추가하고 기본 규칙 파일을 OS별로 나눴다. 규칙의 `os`가 비면 실행 OS로 본다. Linux의 사용 중 표시는 `lsof` 대신 `/proc/<pid>/fd`를 읽는다.

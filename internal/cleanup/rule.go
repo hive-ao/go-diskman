@@ -100,8 +100,13 @@ func parseDuration(s string) (time.Duration, error) {
 // Env holds the directories cleanup works against. Tests point these at a
 // temp directory so the real home is never touched.
 type Env struct {
-	Home      string
-	TmpDir    string // system temp root, e.g. /private/tmp
+	Home   string
+	TmpDir string // system temp root, e.g. /private/tmp
+	// UserXDir is the per-user "X" folder next to $TMPDIR on macOS
+	// (/private/var/folders/<..>/<..>/X); empty when it cannot be determined.
+	// Rule paths reach it with the "$USER_X_DIR" prefix, and the safety guard
+	// allows deletions below it (never the folder itself).
+	UserXDir  string
 	ConfigDir string // holds the user rule file rules.yaml
 	StateDir  string // holds clean-history.jsonl
 	// Exclude lists paths clean must never list, measure or delete; nil excludes nothing.
@@ -134,13 +139,43 @@ func DefaultEnv() Env {
 	return Env{
 		Home:      home,
 		TmpDir:    tmp,
+		UserXDir:  userXDir(),
 		ConfigDir: filepath.Join(config, "diskman"),
 		StateDir:  filepath.Join(state, "diskman"),
 	}
 }
 
-// expandHome replaces a leading "~" with env.Home.
+// userXDir returns the user's "X" folder: the sibling of the per-user temp
+// folder reported by `getconf DARWIN_USER_TEMP_DIR` (not $TMPDIR, which a
+// process may override). Empty on platforms without it.
+func userXDir() string {
+	out, err := runLimited(DefaultCommandTimeout, "getconf", "DARWIN_USER_TEMP_DIR")
+	if err != nil {
+		return ""
+	}
+	t := strings.TrimSpace(string(out))
+	if !filepath.IsAbs(t) {
+		return ""
+	}
+	x := filepath.Join(filepath.Dir(filepath.Clean(t)), "X")
+	if info, err := os.Stat(x); err != nil || !info.IsDir() {
+		return ""
+	}
+	return realPath(x)
+}
+
+// userXPrefix is the rule-path prefix that stands for Env.UserXDir.
+const userXPrefix = "$USER_X_DIR"
+
+// expandHome replaces a leading "~" with env.Home and a leading
+// "$USER_X_DIR" with env.UserXDir (no match when it is unknown).
 func (env Env) expandHome(p string) string {
+	if rest, ok := strings.CutPrefix(p, userXPrefix); ok {
+		if env.UserXDir == "" {
+			return filepath.Join("/nonexistent-user-x-dir", rest)
+		}
+		return filepath.Join(env.UserXDir, rest)
+	}
 	if p == "~" {
 		return env.Home
 	}

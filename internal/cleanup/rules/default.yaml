@@ -102,6 +102,16 @@
   reason: 브라우저 HTTP·코드 캐시. 쿠키·로그인·북마크는 Application Support에 있어 무관
   regen: 페이지를 열 때 다시 채워짐
 
+- id: chrome-code-sign-clone
+  name: Chrome 코드 서명 사본(1일 이상)
+  group: safe
+  paths: [$USER_X_DIR/com.google.Chrome.code_sign_clone]
+  action: contents
+  older_than: 1d
+  app: Google Chrome
+  reason: Chrome이 실행마다 사용자 임시 영역(X 폴더)에 만드는 앱 사본(APFS 클론). 정상 종료 때 치우지만 강제 종료·업데이트 때 남음. 사용자 데이터 없음. 열려 있는 사본·최근 1일 안에 쓰인 사본은 제외
+  regen: 다음 Chrome 실행 때 필요하면 다시 만들어짐
+
 - id: edge-cache
   name: Edge 캐시
   group: safe

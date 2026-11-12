@@ -212,3 +212,37 @@ func TestDiscoverLogsTempStopsAtBudget(t *testing.T) {
 		t.Fatalf("past budget: got %v truncated=%v", got, DiscoverTruncated())
 	}
 }
+
+func TestCollectUserXDirRuleSkipsOpenAndRecentClones(t *testing.T) {
+	env := testEnv(t)
+	env.UserXDir = realPath(t.TempDir())
+	base := filepath.Join(env.UserXDir, "com.google.Chrome.code_sign_clone")
+	stale := filepath.Join(base, "code_sign_clone.stale")
+	running := filepath.Join(base, "code_sign_clone.running")
+	recent := filepath.Join(base, "code_sign_clone.recent")
+	for _, d := range []string{stale, running, recent} {
+		mkfile(t, filepath.Join(d, "Google Chrome.app.bundle"), 4096)
+	}
+	old := time.Now().Add(-3 * 24 * time.Hour)
+	touchTree(t, stale, old)
+	touchTree(t, running, old)
+	rules := []Rule{{ID: "clone", Group: GroupSafe, Action: ActionContents,
+		OlderThan: Duration(24 * time.Hour), Paths: []string{"$USER_X_DIR/com.google.Chrome.code_sign_clone"}}}
+
+	items, skipped := Collect(rules, env, nil)
+	if len(items) != 1 || len(items[0].Paths) != 2 {
+		t.Fatalf("items = %+v skipped = %v, want stale+running (recent excluded by age)", items, skipped)
+	}
+	MarkInUse(items, []string{filepath.Join(running, "Google Chrome.app.bundle")}, nil)
+	if got := items[0].Paths; len(got) != 1 || got[0] != stale {
+		t.Fatalf("Paths = %v, want only the stale clone", got)
+	}
+
+	res := Delete(items[0], env, nil)
+	if res.Outcome != "ok" || exists(stale) || !exists(running) || !exists(recent) {
+		t.Errorf("result = %+v, want only stale removed", res)
+	}
+	if err := checkPath(env.UserXDir, env); err == nil {
+		t.Error("the X folder itself must stay forbidden")
+	}
+}

@@ -54,7 +54,7 @@ func within(p, root string) bool {
 
 // checkPath rejects anything a rule must never delete: a symlink itself,
 // a mount point (deleting it would empty the mounted volume), a path whose
-// real location is outside Home and TmpDir, or one of the forbidden roots
+// real location is outside Home, TmpDir and UserXDir, or one of the forbidden roots
 // (Home, ~/Library, ~/Library/Caches, ..., TmpDir).
 func checkPath(path string, env Env) error {
 	info, err := os.Lstat(path)
@@ -79,6 +79,9 @@ func checkPath(path string, env Env) error {
 		if real == filepath.Join(home, rel) {
 			return errors.New("금지 경로")
 		}
+	}
+	if env.UserXDir != "" && within(real, realPath(env.UserXDir)) {
+		return nil
 	}
 	if !within(real, home) && !within(real, tmp) {
 		return fmt.Errorf("허용 범위 밖: %s", real)
