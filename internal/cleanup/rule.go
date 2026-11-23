@@ -114,6 +114,12 @@ type Env struct {
 	// CommandTimeout bounds each external command of the listing step
 	// (`docker system df`, `lsof`); zero means DefaultCommandTimeout.
 	CommandTimeout time.Duration
+	// CollectBudget bounds the whole Collect call; zero means
+	// DefaultCollectBudget. Rules still running at the deadline are skipped.
+	CollectBudget time.Duration
+	// OnRule, when set, is called once per rule with how long Collect waited
+	// for it (the budget when timedOut), for finding slow rules.
+	OnRule func(id string, d time.Duration, timedOut bool)
 	// OnRemoved, when set, is called with the disk usage of each file or
 	// link right after Delete removes it, so a caller can show progress
 	// within one item. Command and provider items do not report through it.

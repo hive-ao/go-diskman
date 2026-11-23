@@ -97,59 +97,83 @@ func hasMarker(root string, markers []string) bool {
 	return false
 }
 
+// DefaultCollectBudget bounds the whole Collect call (rule evaluation plus
+// size measuring) when Env.CollectBudget is unset. Past it Collect returns
+// what finished and names the rules it gave up on.
+const DefaultCollectBudget = 5 * time.Minute
+
+// ruleResult is what evaluating one rule produced.
+type ruleResult struct {
+	items   []Item
+	skipped []string
+}
+
 // Collect evaluates rules against the filesystem and returns the candidate
 // items, largest first. The second result lists matches that were rejected
-// by the safety checks, with the reason.
+// by the safety checks, with the reason, and the rules or measurements that
+// did not finish within Env.CollectBudget (their items are left out).
 func Collect(rules []Rule, env Env, providers map[string]Provider) ([]Item, []string) {
-	var items []Item
-	var skipped []string
+	budget := env.CollectBudget
+	if budget <= 0 {
+		budget = DefaultCollectBudget
+	}
+	// The budget is split so that a stuck rule cannot leave the rules that
+	// did finish without any time to be measured: 60% to evaluate rules,
+	// the rest to measure sizes. Closing a channel lets every waiter see it.
+	ruleBudget := budget * 6 / 10
+	stop := make(chan struct{})
+	timer := time.AfterFunc(ruleBudget, func() { close(stop) })
+	defer timer.Stop()
 
+	type indexed struct {
+		i   int
+		res ruleResult
+		d   time.Duration
+	}
+	// Rules run in parallel so a stuck one costs the budget once, not once
+	// per rule. The channel is buffered: abandoned workers never block.
+	done := make(chan indexed, len(rules))
 	for i := range rules {
-		r := &rules[i]
-		if r.Provider != "" {
-			p, ok := providers[r.Provider]
-			if !ok {
-				skipped = append(skipped, fmt.Sprintf("%s: 알 수 없는 provider %q", r.ID, r.Provider))
-				continue
+		go func(i int) {
+			start := time.Now()
+			res := collectRule(&rules[i], env, providers)
+			done <- indexed{i, res, time.Since(start)}
+		}(i)
+	}
+	results := make([]*ruleResult, len(rules))
+	var skipped []string
+	timedOut := false
+	for n := 0; n < len(rules) && !timedOut; n++ {
+		select {
+		case r := <-done:
+			results[r.i] = &r.res
+			if env.OnRule != nil {
+				env.OnRule(rules[r.i].ID, r.d, false)
 			}
-			got, err := p.Collect(r, env)
-			if err != nil {
-				skipped = append(skipped, fmt.Sprintf("%s: %v", r.ID, err))
+		case <-stop:
+			timedOut = true
+		}
+	}
+	var items []Item
+	for i := range rules {
+		if results[i] == nil {
+			skipped = append(skipped, fmt.Sprintf("%s: 시간 제한(%s)에 걸려 건너뜀", rules[i].ID, ruleBudget))
+			if env.OnRule != nil {
+				env.OnRule(rules[i].ID, ruleBudget, true)
 			}
-			items = append(items, got...)
 			continue
 		}
-
-		for _, pattern := range r.Paths {
-			for _, m := range expand(pattern, env) {
-				if !hasMarker(m.appRoot, r.Marker) || env.Exclude.Match(m.path) {
-					continue
-				}
-				app := strings.ReplaceAll(r.App, "{1}", m.capture)
-				if r.Action == ActionFiles {
-					if it, ok := collectFiles(r, m.path, env, &skipped); ok {
-						items = append(items, it)
-					}
-					continue
-				}
-				if r.OlderThan > 0 {
-					if it, ok := collectOlder(r, m.path, app, env, &skipped); ok {
-						items = append(items, it)
-					}
-					continue
-				}
-				if err := checkPath(m.path, env); err != nil {
-					skipped = append(skipped, fmt.Sprintf("%s: %s (%v)", r.ID, m.path, err))
-					continue
-				}
-				items = append(items, Item{Rule: r, Paths: []string{m.path}, App: app,
-					Estimate: r.Estimate == "max", Status: StatusReady})
-			}
-		}
+		items = append(items, results[i].items...)
+		skipped = append(skipped, results[i].skipped...)
 	}
 
 	items = mergeByApp(items)
-	measure(items, env)
+	var unmeasured []string
+	measureStop := make(chan struct{})
+	measureTimer := time.AfterFunc(budget-ruleBudget, func() { close(measureStop) })
+	defer measureTimer.Stop()
+	items, unmeasured = measure(items, env, measureStop)
+	skipped = append(skipped, unmeasured...)
 	items = dedupe(items, env)
 
 	out := items[:0]
@@ -160,6 +184,52 @@ func Collect(rules []Rule, env Env, providers map[string]Provider) ([]Item, []st
 	}
 	sort.SliceStable(out, func(a, b int) bool { return out[a].Size > out[b].Size })
 	return out, skipped
+}
+
+// collectRule evaluates one rule into candidate items.
+func collectRule(r *Rule, env Env, providers map[string]Provider) ruleResult {
+	var res ruleResult
+	if r.Provider != "" {
+		p, ok := providers[r.Provider]
+		if !ok {
+			res.skipped = append(res.skipped, fmt.Sprintf("%s: 알 수 없는 provider %q", r.ID, r.Provider))
+			return res
+		}
+		got, err := p.Collect(r, env)
+		if err != nil {
+			res.skipped = append(res.skipped, fmt.Sprintf("%s: %v", r.ID, err))
+		}
+		res.items = append(res.items, got...)
+		return res
+	}
+
+	for _, pattern := range r.Paths {
+		for _, m := range expand(pattern, env) {
+			if !hasMarker(m.appRoot, r.Marker) || env.Exclude.Match(m.path) {
+				continue
+			}
+			app := strings.ReplaceAll(r.App, "{1}", m.capture)
+			if r.Action == ActionFiles {
+				if it, ok := collectFiles(r, m.path, env, &res.skipped); ok {
+					res.items = append(res.items, it)
+				}
+				continue
+			}
+			if r.OlderThan > 0 {
+				if it, ok := collectOlder(r, m.path, app, env, &res.skipped); ok {
+					res.items = append(res.items, it)
+				}
+				continue
+			}
+			if err := checkPath(m.path, env); err != nil {
+				res.skipped = append(res.skipped, fmt.Sprintf("%s: %s (%v)", r.ID, m.path, err))
+				continue
+			}
+			res.items = append(res.items, Item{Rule: r, Paths: []string{m.path}, App: app,
+				Estimate: r.Estimate == "max", Status: StatusReady})
+		}
+	}
+	return res
 }
 
 // collectOlder groups the direct entries of dir whose newest mtime (anywhere
@@ -191,28 +261,60 @@ func collectOlder(r *Rule, dir, app string, env Env, skipped *[]string) (Item, b
 // measure fills Size for path items that do not have one yet, in parallel.
 // Excluded subpaths are left out of the size; a command item that contains
 // one cannot honor the exclusion (the command cleans its whole directory),
-// so it becomes unavailable.
-func measure(items []Item, env Env) {
+// so it becomes unavailable. When stop fires before every item is measured,
+// the unfinished items are dropped and named in the second result.
+func measure(items []Item, env Env, stop <-chan struct{}) ([]Item, []string) {
+	type sized struct {
+		i       int
+		size    int64
+		skipped int
+	}
 	sem := make(chan struct{}, runtime.NumCPU())
-	var wg sync.WaitGroup
+	pending := 0
+	done := make(chan sized, len(items))
 	for i := range items {
 		if items[i].Size > 0 || items[i].Rule.Provider != "" {
 			continue
 		}
-		wg.Add(1)
-		go func(it *Item) {
-			defer wg.Done()
+		pending++
+		go func(i int) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			size, skipped := measureExcluding(it.Paths, env.Exclude)
-			it.Size = size
-			if skipped > 0 && it.Rule.Action == ActionCommand {
-				it.Status = StatusUnavailable
-				it.Note = "제외 설정과 겹쳐 명령으로는 지울 수 없음"
-			}
-		}(&items[i])
+			size, skipped := measureExcluding(items[i].Paths, env.Exclude)
+			done <- sized{i, size, skipped}
+		}(i)
 	}
-	wg.Wait()
+	finished := map[int]bool{}
+	for n := 0; n < pending; n++ {
+		select {
+		case r := <-done:
+			finished[r.i] = true
+			items[r.i].Size = r.size
+			if r.skipped > 0 && items[r.i].Rule.Action == ActionCommand {
+				items[r.i].Status = StatusUnavailable
+				items[r.i].Note = "제외 설정과 겹쳐 명령으로는 지울 수 없음"
+			}
+		case <-stop:
+			n = pending
+		}
+	}
+	if len(finished) == pending {
+		return items, nil
+	}
+	var kept []Item
+	var skipped []string
+	seen := map[string]bool{}
+	for i, it := range items {
+		if it.Size > 0 || it.Rule.Provider != "" || finished[i] {
+			kept = append(kept, it)
+			continue
+		}
+		if !seen[it.Rule.ID] {
+			seen[it.Rule.ID] = true
+			skipped = append(skipped, fmt.Sprintf("%s: 크기 계산이 시간 제한에 걸려 건너뜀", it.Rule.ID))
+		}
+	}
+	return kept, skipped
 }
 
 // measureExcluding is measurePaths without the entries ex excludes; skipped

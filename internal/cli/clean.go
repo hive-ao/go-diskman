@@ -127,6 +127,11 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 
 	showProgress := progress.Enabled(os.Stderr, st.agent)
 	providers := newProviders()
+	if os.Getenv("DISKMAN_CLEAN_TRACE") != "" {
+		env.OnRule = func(id string, d time.Duration, timedOut bool) {
+			fmt.Fprintf(errOut, "[trace] rule %s %s timedOut=%v\n", id, d.Round(time.Millisecond), timedOut)
+		}
+	}
 	line := progress.Start(os.Stderr, showProgress, waitLine("후보 찾는 중"))
 	items, skipped := cleanup.Collect(rules, env, providers)
 	openFiles, lsofErr := cleanup.OpenFiles(env.CommandTimeout)
