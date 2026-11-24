@@ -132,8 +132,17 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 			fmt.Fprintf(errOut, "[trace] rule %s %s timedOut=%v\n", id, d.Round(time.Millisecond), timedOut)
 		}
 	}
+	// --only measures just the chosen rules; --discover still needs them all.
+	collectRules := rules
+	if len(opts.only) > 0 && !opts.discover {
+		picked, err := selectRules(rules, opts.only)
+		if err != nil {
+			return err
+		}
+		collectRules = picked
+	}
 	line := progress.Start(os.Stderr, showProgress, waitLine("후보 찾는 중"))
-	items, skipped := cleanup.Collect(rules, env, providers)
+	items, skipped := cleanup.Collect(collectRules, env, providers)
 	openFiles, lsofErr := cleanup.OpenFiles(env.CommandTimeout)
 	cleanup.MarkInUse(items, openFiles, lsofErr)
 	line.Stop()
@@ -240,6 +249,34 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 }
 
 // filterByID keeps items whose rule ID is in ids; an unknown ID is an error.
+// selectRules returns the rules whose ID is in ids, so that Collect measures
+// only those. An unknown ID fails with the same error filterByID gives.
+func selectRules(rules []cleanup.Rule, ids []string) ([]cleanup.Rule, error) {
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[strings.TrimSpace(id)] = false
+	}
+	var out []cleanup.Rule
+	for _, r := range rules {
+		if _, ok := want[r.ID]; ok {
+			want[r.ID] = true
+			out = append(out, r)
+		}
+	}
+	var missing []string
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if found, ok := want[id]; ok && !found {
+			missing = append(missing, id)
+			want[id] = true
+		}
+	}
+	if len(missing) > 0 {
+		return nil, cliutil.Usage(fmt.Errorf("후보에 없는 규칙 ID: %s", strings.Join(missing, ", ")))
+	}
+	return out, nil
+}
+
 func filterByID(items []cleanup.Item, ids []string) ([]cleanup.Item, error) {
 	want := map[string]bool{}
 	for _, id := range ids {

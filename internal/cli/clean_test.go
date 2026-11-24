@@ -8,7 +8,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -395,5 +397,67 @@ func TestDeleteItemsErrorResultIsPartial(t *testing.T) {
 	e, _ := errors.AsType[*cliutil.Error](err)
 	if e == nil || e.Data == nil {
 		t.Error("partial error must carry the run so the envelope has data")
+	}
+}
+
+// countingProvider records which rules Collect was asked to measure.
+type countingProvider struct {
+	mu   sync.Mutex
+	seen []string
+}
+
+func (p *countingProvider) Collect(rule *cleanup.Rule, env cleanup.Env) ([]cleanup.Item, error) {
+	p.mu.Lock()
+	p.seen = append(p.seen, rule.ID)
+	p.mu.Unlock()
+	return []cleanup.Item{{Rule: rule, Label: rule.ID, Size: 1}}, nil
+}
+
+func (p *countingProvider) Delete(cleanup.Item, cleanup.Env) (int64, error) { return 0, nil }
+
+func countingEnv(t *testing.T) *countingProvider {
+	t.Helper()
+	unattendedEnv(t, false)
+	cp := &countingProvider{}
+	newProviders = func() map[string]cleanup.Provider { return map[string]cleanup.Provider{"fake": cp} }
+	rules := "- id: p-a\n  name: A\n  group: safe\n  provider: fake\n  action: contents\n  reason: 테스트\n  regen: 없음\n" +
+		"- id: p-b\n  name: B\n  group: safe\n  provider: fake\n  action: contents\n  reason: 테스트\n  regen: 없음\n"
+	conf := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "diskman", "rules.yaml")
+	if err := os.WriteFile(conf, []byte(rules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return cp
+}
+
+func TestCleanOnlyMeasuresOnlyChosenRule(t *testing.T) {
+	cp := countingEnv(t)
+	code, out := exitCodeOf(t, "clean", "--dry-run", "--only", "p-a", "--format", "json")
+	if code != cliutil.ExitOK {
+		t.Fatalf("exit code = %d, out %q", code, out)
+	}
+	if len(cp.seen) != 1 || cp.seen[0] != "p-a" {
+		t.Errorf("measured rules = %v, want only [p-a]", cp.seen)
+	}
+}
+
+func TestCleanWithoutOnlyMeasuresAllRules(t *testing.T) {
+	cp := countingEnv(t)
+	if code, out := exitCodeOf(t, "clean", "--dry-run", "--format", "json"); code != cliutil.ExitOK {
+		t.Fatalf("exit code = %d, out %q", code, out)
+	}
+	sort.Strings(cp.seen)
+	if strings.Join(cp.seen, ",") != "p-a,p-b" {
+		t.Errorf("measured rules = %v, want p-a and p-b", cp.seen)
+	}
+}
+
+func TestCleanOnlyUnknownIDFailsBeforeMeasuring(t *testing.T) {
+	cp := countingEnv(t)
+	code, _ := exitCodeOf(t, "clean", "--dry-run", "--only", "p-a,nope", "--format", "json")
+	if code != cliutil.ExitUsage {
+		t.Fatalf("exit code = %d, want %d", code, cliutil.ExitUsage)
+	}
+	if len(cp.seen) != 0 {
+		t.Errorf("measured %v before rejecting the unknown id", cp.seen)
 	}
 }
