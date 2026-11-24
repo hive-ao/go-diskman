@@ -2,6 +2,7 @@
 
 ## 2026-11-24
 
+- clean: 크기 계산(`measure`)을 항목이 아니라 경로 단위 작업으로 나눠 병렬로 돌린다. 사본 수천 개를 한 항목으로 묶는 `chrome-code-sign-clone`이 크기 계산 상한(전체 5분의 40%)에 걸리면 항목 전체가 버려져 맥에서 후보가 0건이던 문제를 고친다. 상한이 먼저 오면 잰 경로까지의 부분 크기로 항목을 남기고 `note`·경고에 `N/M개만 잼`을 적는다(하나도 못 쟀을 때만 전처럼 건너뜀). `DISKMAN_CLEAN_TRACE=1`이면 `[trace] phase measure <시간> timedOut=…` 줄도 찍는다.
 - clean: 규칙 필드 `age_depth`를 추가하고 `chrome-code-sign-clone`에 2를 준다. `older_than` 판정(최근 mtime·소켓)이 항목 하위 전체를 두 번 걸어 맥에서 이 규칙이 매번 규칙별 상한 3분에 걸려 건너뛰어지던 문제를 고친다. `age_depth`가 있으면 항목에서 그 깊이까지만 보고(`diskusage.ActiveShallow`), 깊은 하위 변경은 보지 않는다. 1일 미만·열린 사본 제외는 그대로다.
 - clean: `--only <id>`가 고른 규칙만 후보를 재고(Collect) 그 후보에만 lsof·사용 중 표시를 돈다. 전에는 전체 규칙을 다 잰 뒤 거르느라 `--only gradle-daemon-logs` 하나에도 5분 넘게 CPU를 썼다. 없는 id는 전과 같은 오류(`후보에 없는 규칙 ID`)이며 잴 일을 시작하기 전에 낸다. `--discover`와 `--only` 없는 실행은 그대로다.
 

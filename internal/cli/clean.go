@@ -131,6 +131,9 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 		env.OnRule = func(id string, d time.Duration, timedOut bool) {
 			fmt.Fprintf(errOut, "[trace] rule %s %s timedOut=%v\n", id, d.Round(time.Millisecond), timedOut)
 		}
+		env.OnPhase = func(name string, d time.Duration, timedOut bool) {
+			fmt.Fprintf(errOut, "[trace] phase %s %s timedOut=%v\n", name, d.Round(time.Millisecond), timedOut)
+		}
 	}
 	// --only measures just the chosen rules; --discover still needs them all.
 	collectRules := rules

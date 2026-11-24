@@ -125,6 +125,9 @@ type Env struct {
 	// OnRule, when set, is called once per rule with how long Collect waited
 	// for it (the budget when timedOut), for finding slow rules.
 	OnRule func(id string, d time.Duration, timedOut bool)
+	// OnPhase, when set, is called with how long a stage outside any one rule
+	// took ("measure" for size calculation), for finding where time goes.
+	OnPhase func(name string, d time.Duration, timedOut bool)
 	// OnRemoved, when set, is called with the disk usage of each file or
 	// link right after Delete removes it, so a caller can show progress
 	// within one item. Command and provider items do not report through it.

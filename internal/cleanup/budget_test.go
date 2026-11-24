@@ -3,6 +3,7 @@
 package cleanup
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -72,5 +73,59 @@ func TestCollectBudgetSkipsStuckRule(t *testing.T) {
 	defer mu.Unlock()
 	if !timed["stuck"] || timed["ok"] {
 		t.Errorf("OnRule timedOut = %v, want stuck=true ok=false", timed)
+	}
+}
+
+// Many stale clones (the Chrome code-sign case: thousands of copies, each a
+// large tree) must all come out as candidates and be sized within the budget;
+// recent and open ones stay out.
+func TestCollectManyStaleClonesAllMeasured(t *testing.T) {
+	env := testEnv(t)
+	env.UserXDir = realPath(t.TempDir())
+	base := filepath.Join(env.UserXDir, "com.google.Chrome.code_sign_clone")
+	old := time.Now().Add(-3 * 24 * time.Hour)
+	const stale = 80
+	for i := 0; i < stale; i++ {
+		d := filepath.Join(base, fmt.Sprintf("code_sign_clone.s%03d", i))
+		mkfile(t, filepath.Join(d, "Google Chrome.app", "Contents", "f"), 4096)
+		touchTree(t, d, old)
+	}
+	recent := filepath.Join(base, "code_sign_clone.recent")
+	mkfile(t, filepath.Join(recent, "Google Chrome.app", "f"), 4096)
+	rules := []Rule{{ID: "clone", Group: GroupSafe, Action: ActionContents, AgeDepth: 2,
+		OlderThan: Duration(24 * time.Hour), Paths: []string{"$USER_X_DIR/com.google.Chrome.code_sign_clone"}}}
+
+	start := time.Now()
+	items, skipped := Collect(rules, env, nil)
+	if time.Since(start) > 20*time.Second {
+		t.Fatalf("Collect took %s", time.Since(start))
+	}
+	if len(items) != 1 || len(items[0].Paths) != stale || items[0].Size <= 0 || items[0].Note != "" || len(skipped) != 0 {
+		t.Fatalf("items = %+v skipped = %v, want one item with %d sized paths", items, skipped, stale)
+	}
+	if itemByPath(items, recent) != nil {
+		t.Error("a clone newer than one day must not be a candidate")
+	}
+}
+
+// Out of time while measuring, an item is either dropped and named, or kept
+// with the paths measured so far and a note — never silently wrong.
+func TestMeasureStoppedKeepsPartialOrNamesSkip(t *testing.T) {
+	dir := t.TempDir()
+	var paths []string
+	for i := 0; i < 20; i++ {
+		p := filepath.Join(dir, fmt.Sprintf("p%02d", i))
+		mkfile(t, filepath.Join(p, "f"), 4096)
+		paths = append(paths, p)
+	}
+	stop := make(chan struct{})
+	close(stop)
+	it := Item{Rule: &Rule{ID: "r"}, Paths: paths, Status: StatusReady}
+	kept, skipped := measure([]Item{it}, testEnv(t), stop)
+	switch {
+	case len(kept) == 0 && len(skipped) == 1 && strings.Contains(skipped[0], "건너뜀"):
+	case len(kept) == 1 && kept[0].Size > 0 && strings.Contains(kept[0].Note, "개만 잼") && len(skipped) == 1:
+	default:
+		t.Fatalf("kept = %+v skipped = %v", kept, skipped)
 	}
 }

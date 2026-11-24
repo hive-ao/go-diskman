@@ -172,7 +172,11 @@ func Collect(rules []Rule, env Env, providers map[string]Provider) ([]Item, []st
 	measureStop := make(chan struct{})
 	measureTimer := time.AfterFunc(budget-ruleBudget, func() { close(measureStop) })
 	defer measureTimer.Stop()
+	measureStart := time.Now()
 	items, unmeasured = measure(items, env, measureStop)
+	if env.OnPhase != nil {
+		env.OnPhase("measure", time.Since(measureStart), len(unmeasured) > 0)
+	}
 	skipped = append(skipped, unmeasured...)
 	items = dedupe(items, env)
 
@@ -258,60 +262,88 @@ func collectOlder(r *Rule, dir, app string, env Env, skipped *[]string) (Item, b
 	return it, len(it.Paths) > 0
 }
 
-// measure fills Size for path items that do not have one yet, in parallel.
-// Excluded subpaths are left out of the size; a command item that contains
-// one cannot honor the exclusion (the command cleans its whole directory),
-// so it becomes unavailable. When stop fires before every item is measured,
-// the unfinished items are dropped and named in the second result.
+// measure fills Size for path items that do not have one yet. Each path of an
+// item is measured as its own task, in parallel, so an item that gathers
+// thousands of paths still makes progress. Excluded subpaths are left out of
+// the size; a command item that contains one cannot honor the exclusion (the
+// command cleans its whole directory), so it becomes unavailable. When stop
+// fires first, an item with some paths measured is kept with that partial
+// size and a Note saying so (it is still every path that gets deleted); an
+// item with none measured is dropped and named in the second result.
 func measure(items []Item, env Env, stop <-chan struct{}) ([]Item, []string) {
 	type sized struct {
 		i       int
 		size    int64
 		skipped int
 	}
+	type progress struct{ done, total int }
 	sem := make(chan struct{}, runtime.NumCPU())
-	pending := 0
-	done := make(chan sized, len(items))
+	var tasks int
 	for i := range items {
 		if items[i].Size > 0 || items[i].Rule.Provider != "" {
 			continue
 		}
-		pending++
-		go func(i int) {
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			size, skipped := measureExcluding(items[i].Paths, env.Exclude)
-			done <- sized{i, size, skipped}
-		}(i)
+		tasks += len(items[i].Paths)
 	}
-	finished := map[int]bool{}
-	for n := 0; n < pending; n++ {
+	done := make(chan sized, tasks)
+	prog := map[int]*progress{}
+	for i := range items {
+		if items[i].Size > 0 || items[i].Rule.Provider != "" {
+			continue
+		}
+		prog[i] = &progress{total: len(items[i].Paths)}
+		for _, p := range items[i].Paths {
+			go func(i int, p string) {
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				select {
+				case <-stop:
+					return // out of time: do not start more walking
+				default:
+				}
+				size, skipped := measureExcluding([]string{p}, env.Exclude)
+				done <- sized{i, size, skipped}
+			}(i, p)
+		}
+	}
+	timedOut := false
+	for n := 0; n < tasks && !timedOut; n++ {
 		select {
 		case r := <-done:
-			finished[r.i] = true
-			items[r.i].Size = r.size
+			pr := prog[r.i]
+			pr.done++
+			items[r.i].Size += r.size
 			if r.skipped > 0 && items[r.i].Rule.Action == ActionCommand {
 				items[r.i].Status = StatusUnavailable
 				items[r.i].Note = "제외 설정과 겹쳐 명령으로는 지울 수 없음"
 			}
 		case <-stop:
-			n = pending
+			timedOut = true
 		}
 	}
-	if len(finished) == pending {
+	if !timedOut {
 		return items, nil
 	}
 	var kept []Item
 	var skipped []string
 	seen := map[string]bool{}
 	for i, it := range items {
-		if it.Size > 0 || it.Rule.Provider != "" || finished[i] {
+		pr := prog[i]
+		switch {
+		case pr == nil || pr.done == pr.total:
 			kept = append(kept, it)
-			continue
-		}
-		if !seen[it.Rule.ID] {
-			seen[it.Rule.ID] = true
-			skipped = append(skipped, fmt.Sprintf("%s: 크기 계산이 시간 제한에 걸려 건너뜀", it.Rule.ID))
+		case pr.done > 0 && it.Size > 0:
+			it.Note = fmt.Sprintf("크기 계산이 시간 제한에 걸려 %d/%d개만 잼 — 실제는 더 큼", pr.done, pr.total)
+			kept = append(kept, it)
+			if !seen[it.Rule.ID] {
+				seen[it.Rule.ID] = true
+				skipped = append(skipped, fmt.Sprintf("%s: 크기 계산이 시간 제한에 걸려 %d/%d개만 잼", it.Rule.ID, pr.done, pr.total))
+			}
+		default:
+			if !seen[it.Rule.ID] {
+				seen[it.Rule.ID] = true
+				skipped = append(skipped, fmt.Sprintf("%s: 크기 계산이 시간 제한에 걸려 건너뜀", it.Rule.ID))
+			}
 		}
 	}
 	return kept, skipped
