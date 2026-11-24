@@ -5,6 +5,7 @@ package cleanup
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -127,5 +128,41 @@ func TestMeasureStoppedKeepsPartialOrNamesSkip(t *testing.T) {
 	case len(kept) == 1 && kept[0].Size > 0 && strings.Contains(kept[0].Note, "개만 잼") && len(skipped) == 1:
 	default:
 		t.Fatalf("kept = %+v skipped = %v", kept, skipped)
+	}
+}
+
+// One huge item must not push small items behind it: the work order is
+// round-robin across items, so every small item is reached within the first
+// round no matter how long the big queue is.
+func TestInterleaveKeepsSmallQueuesInFirstRound(t *testing.T) {
+	big := make([]string, 400)
+	for i := range big {
+		big[i] = fmt.Sprintf("big%03d", i)
+	}
+	queues := [][]string{big, {"s0"}, {"s1"}, {"s2"}}
+	got := interleave(queues)
+	if len(got) != 403 {
+		t.Fatalf("len = %d, want 403", len(got))
+	}
+	if want := []string{"big000", "s0", "s1", "s2", "big001"}; !slices.Equal(got[:5], want) {
+		t.Fatalf("head = %v, want %v", got[:5], want)
+	}
+}
+
+// Clones of one another share blocks: the shown size is one clone's, not the
+// sum of all, and the note says so.
+func TestMeasureCloneSharedShowsOneCloneSize(t *testing.T) {
+	dir := t.TempDir()
+	var paths []string
+	for i := 0; i < 5; i++ {
+		p := filepath.Join(dir, fmt.Sprintf("c%d", i))
+		mkfile(t, filepath.Join(p, "f"), 4096)
+		paths = append(paths, p)
+	}
+	one := measurePaths(paths[:1])
+	it := Item{Rule: &Rule{ID: "r", CloneShared: true}, Paths: paths, Status: StatusReady}
+	kept, skipped := measure([]Item{it}, testEnv(t), make(chan struct{}))
+	if len(skipped) != 0 || len(kept) != 1 || kept[0].Size != one || len(kept[0].Paths) != 5 || !strings.Contains(kept[0].Note, "복제") {
+		t.Fatalf("kept = %+v skipped = %v, want size %d over 5 paths with a clone note", kept, skipped, one)
 	}
 }

@@ -61,6 +61,10 @@ type Rule struct {
 	// the whole subtree. Use it for entries that hold huge trees whose
 	// directories change whenever anything inside does (app bundle copies).
 	AgeDepth int `yaml:"age_depth"`
+	// CloneShared marks entries that are APFS clones of one another: they
+	// share blocks, so summing their sizes overstates what deleting frees by
+	// orders of magnitude. The displayed size is that of one entry.
+	CloneShared bool `yaml:"clone_shared"`
 	// NameGlob lists file-name patterns (* ? [...]) for action: files.
 	NameGlob []string `yaml:"name_glob"`
 	Marker   []string `yaml:"marker"`

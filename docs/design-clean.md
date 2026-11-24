@@ -121,6 +121,7 @@ diskman clean --yes --only go-build-cache --format json        # 비대화형 �
   name_glob: ["*.log"]               # action: files일 때 필수. 파일 이름 패턴(* ?). 이때 older_than은 파일 자신의 mtime
   older_than: 7d                     # 매칭 경로 아래 1단계 항목 중, 그 하위 전체의 가장 최근 mtime이 이보다 오래된 것만 대상
   age_depth: 2                       # older_than 판정(가장 최근 mtime·소켓)을 항목 아래 이 깊이까지만 본다. 0(기본)은 하위 전체
+  clone_shared: true                 # 항목들이 APFS 복제라 블록을 공유할 때. 크기를 합산하지 않고 첫 항목 1개 크기만 표시(note에 밝힘)
   marker: [Code Cache]               # 앱 루트(첫 번째 * 에 매칭된 디렉토리) 바로 아래에 이 이름이 하나라도 있어야 매칭으로 인정
   estimate: max                      # action: command일 때 표시 크기의 의미. exact(기본) | max(최대치 — 실제 회수는 이보다 적을 수 있음)
   os: darwin                         # 생략 시 darwin

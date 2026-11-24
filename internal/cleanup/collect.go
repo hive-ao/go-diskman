@@ -263,48 +263,65 @@ func collectOlder(r *Rule, dir, app string, env Env, skipped *[]string) (Item, b
 }
 
 // measure fills Size for path items that do not have one yet. Each path of an
-// item is measured as its own task, in parallel, so an item that gathers
-// thousands of paths still makes progress. Excluded subpaths are left out of
-// the size; a command item that contains one cannot honor the exclusion (the
+// item is measured as its own task, and tasks are handed to a fixed worker
+// pool round-robin across items, so an item that gathers thousands of paths
+// cannot starve the others of the time budget. A rule with CloneShared is
+// sized from its first path alone (copies share blocks, so a sum is
+// meaningless) and says so in the Note. Excluded subpaths are left out of the
+// size; a command item that contains one cannot honor the exclusion (the
 // command cleans its whole directory), so it becomes unavailable. When stop
 // fires first, an item with some paths measured is kept with that partial
 // size and a Note saying so (it is still every path that gets deleted); an
 // item with none measured is dropped and named in the second result.
 func measure(items []Item, env Env, stop <-chan struct{}) ([]Item, []string) {
+	type task struct {
+		i int
+		p string
+	}
 	type sized struct {
 		i       int
 		size    int64
 		skipped int
 	}
 	type progress struct{ done, total int }
-	sem := make(chan struct{}, runtime.NumCPU())
+	prog := map[int]*progress{}
+	queues := make([][]task, 0, len(items))
 	var tasks int
 	for i := range items {
 		if items[i].Size > 0 || items[i].Rule.Provider != "" {
 			continue
 		}
-		tasks += len(items[i].Paths)
-	}
-	done := make(chan sized, tasks)
-	prog := map[int]*progress{}
-	for i := range items {
-		if items[i].Size > 0 || items[i].Rule.Provider != "" {
-			continue
+		paths := items[i].Paths
+		if items[i].Rule.CloneShared && len(paths) > 1 {
+			items[i].Note = fmt.Sprintf("APFS 복제 사본 %d개는 블록을 공유해 합산하지 않고 사본 1개 크기만 표시 — 실제 회수량은 다를 수 있음", len(paths))
+			paths = paths[:1]
 		}
-		prog[i] = &progress{total: len(items[i].Paths)}
-		for _, p := range items[i].Paths {
-			go func(i int, p string) {
-				sem <- struct{}{}
-				defer func() { <-sem }()
+		prog[i] = &progress{total: len(paths)}
+		q := make([]task, len(paths))
+		for k, p := range paths {
+			q[k] = task{i, p}
+		}
+		queues = append(queues, q)
+		tasks += len(q)
+	}
+	order := make(chan task, tasks)
+	for _, t := range interleave(queues) {
+		order <- t
+	}
+	close(order)
+	done := make(chan sized, tasks)
+	for w := 0; w < runtime.NumCPU(); w++ {
+		go func() {
+			for t := range order {
 				select {
 				case <-stop:
 					return // out of time: do not start more walking
 				default:
 				}
-				size, skipped := measureExcluding([]string{p}, env.Exclude)
-				done <- sized{i, size, skipped}
-			}(i, p)
-		}
+				size, skipped := measureExcluding([]string{t.p}, env.Exclude)
+				done <- sized{t.i, size, skipped}
+			}
+		}()
 	}
 	timedOut := false
 	for n := 0; n < tasks && !timedOut; n++ {
@@ -347,6 +364,25 @@ func measure(items []Item, env Env, stop <-chan struct{}) ([]Item, []string) {
 		}
 	}
 	return kept, skipped
+}
+
+// interleave returns the tasks of every queue round-robin: the first of each,
+// then the second of each, and so on, so a long queue cannot push the short
+// ones behind it.
+func interleave[T any](queues [][]T) []T {
+	var out []T
+	for round := 0; ; round++ {
+		more := false
+		for _, q := range queues {
+			if round < len(q) {
+				out = append(out, q[round])
+				more = true
+			}
+		}
+		if !more {
+			return out
+		}
+	}
 }
 
 // measureExcluding is measurePaths without the entries ex excludes; skipped
