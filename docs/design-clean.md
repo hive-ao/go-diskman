@@ -120,6 +120,7 @@ diskman clean --yes --only go-build-cache --format json        # 비대화형 �
   app: Google Chrome                 # 표시용 앱 이름. 사용 중 판정에는 쓰지 않는다(아래 「사용 중 판정」)
   name_glob: ["*.log"]               # action: files일 때 필수. 파일 이름 패턴(* ?). 이때 older_than은 파일 자신의 mtime
   older_than: 7d                     # 매칭 경로 아래 1단계 항목 중, 그 하위 전체의 가장 최근 mtime이 이보다 오래된 것만 대상
+  age_depth: 2                       # older_than 판정(가장 최근 mtime·소켓)을 항목 아래 이 깊이까지만 본다. 0(기본)은 하위 전체
   marker: [Code Cache]               # 앱 루트(첫 번째 * 에 매칭된 디렉토리) 바로 아래에 이 이름이 하나라도 있어야 매칭으로 인정
   estimate: max                      # action: command일 때 표시 크기의 의미. exact(기본) | max(최대치 — 실제 회수는 이보다 적을 수 있음)
   os: darwin                         # 생략 시 darwin
@@ -137,6 +138,9 @@ diskman clean --yes --only go-build-cache --format json        # 비대화형 �
   쓰기를 반영하지 않으므로 쓰지 않는다. 판정은 기준보다 새로운 항목을 만나는 즉시 멈추고(`diskusage.NewerThan`),
   오래된 항목만 크기를 잰다 — 쓰는 중인 큰 디렉토리를 끝까지 훑지 않는다.
   예: `/private/tmp/claude-501` 안에 지금 세션이 쓰는 파일이 있으면 `claude-501` 전체가 후보에서 빠진다.
+- `age_depth: N`이면 위 판정(가장 최근 mtime·unix 소켓)을 항목과 그 아래 N단계까지만 본다(`diskusage.ActiveShallow`).
+  안쪽에서 무엇이 바뀌면 상위 디렉토리 mtime도 바뀌는 거대한 트리(앱 번들 사본 등)에 쓴다 — 하위 전체를 걸으면
+  규칙별 시간 상한에 걸려 후보를 하나도 못 낸다. 삭제 직전 재확인도 같은 깊이로 한다. 크기 계산은 여전히 하위 전체다.
 
 ### 규칙 추가 절차 (기록을 쌓는 방법)
 
@@ -458,7 +462,7 @@ clean:
 | `uv-cache` | `~/.cache/uv` contents (3.9GB) | 파이썬 패키지 캐시 |
 | `pnpm-store` | `pnpm store prune`, `estimate: max` (`~/Library/pnpm/store`, 최대 2.3GB) | 참조 없는 패키지만 제거 |
 | `chrome-cache`, `edge-cache` | `~/Library/Caches/Google`, `~/Library/Caches/Microsoft Edge` contents (7.2GB) | 브라우저 HTTP 캐시 |
-| `chrome-code-sign-clone` | `$USER_X_DIR/com.google.Chrome.code_sign_clone` 아래 1일 이상 된 항목 (`older_than`, 열린 사본은 사용 중 판정으로 제외) | Chrome 강제 종료·업데이트 때 남는 앱 사본. `$USER_X_DIR`은 `getconf DARWIN_USER_TEMP_DIR`의 형제 `X`(`Env.UserXDir`)이며 안전장치는 그 폴더 아래만 허용한다 |
+| `chrome-code-sign-clone` | `$USER_X_DIR/com.google.Chrome.code_sign_clone` 아래 1일 이상 된 항목 (`older_than`, `age_depth: 2`, 열린 사본은 사용 중 판정으로 제외) | Chrome 강제 종료·업데이트 때 남는 앱 사본. `$USER_X_DIR`은 `getconf DARWIN_USER_TEMP_DIR`의 형제 `X`(`Env.UserXDir`)이며 안전장치는 그 폴더 아래만 허용한다 |
 | `jetbrains-caches` | `~/Library/Caches/JetBrains/*` contents, app: IntelliJ (3.5GB) | 인덱스 캐시. 재인덱싱 |
 | `electron-app-cache` | `~/Library/Application Support/*/Cache`, `…/*/Code Cache`, `…/*/GPUCache`, `…/*/CachedData` (경로 4개), marker로 Electron 확인, app `{1}` (약 4GB) | Chromium HTTP·코드 캐시 |
 | `vscode-vsix-cache` | `~/Library/Application Support/*/CachedExtensionVSIXs` contents (약 600MB) | 설치 끝난 확장의 설치 파일 |
