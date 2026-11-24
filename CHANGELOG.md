@@ -2,6 +2,7 @@
 
 ## 2026-11-24
 
+- clean: 크기를 잰 뒤 경로 목록이 줄어드는 두 곳(사용 중 사본 제외 `dropBusyEntries`·`dropBusyFiles`, 겹침 제거 `dedupe`)이 남은 경로 전체를 시간 제한·`clone_shared` 없이 다시 걸어, 맥에서 `chrome-code-sign-clone`의 사용 중 사본이 하나라도 있으면 사본 3000여 개를 8분 넘게 걷던 퇴행을 고친다. 다시 재는 일은 `measure`와 같은 방식(`clone_shared` 존중·30초 상한·부분 결과)으로 하고, 못 쟀으면 이전 크기를 경로 비율로 추정해 `note`에 밝힌다. `DISKMAN_CLEAN_TRACE=1`이면 `phase dedupe`·`lsof`·`inuse` 시간도 찍는다.
 - clean: 크기 계산(`measure`)이 항목을 번갈아 가며(라운드 로빈) 재서 사본 수천 개를 가진 `chrome-code-sign-clone` 하나가 크기 계산 상한을 다 먹어 다른 규칙 10개가 `건너뜀`이던 퇴행을 고친다. 규칙 필드 `clone_shared`를 추가하고 이 규칙에 준다 — APFS 복제 사본은 블록을 공유해 합산(4.9TB)이 실제 회수량과 무관하므로 사본 1개 크기만 표시하고 `note`에 밝힌다(삭제 대상은 여전히 전체 사본).
 - clean: 크기 계산(`measure`)을 항목이 아니라 경로 단위 작업으로 나눠 병렬로 돌린다. 사본 수천 개를 한 항목으로 묶는 `chrome-code-sign-clone`이 크기 계산 상한(전체 5분의 40%)에 걸리면 항목 전체가 버려져 맥에서 후보가 0건이던 문제를 고친다. 상한이 먼저 오면 잰 경로까지의 부분 크기로 항목을 남기고 `note`·경고에 `N/M개만 잼`을 적는다(하나도 못 쟀을 때만 전처럼 건너뜀). `DISKMAN_CLEAN_TRACE=1`이면 `[trace] phase measure <시간> timedOut=…` 줄도 찍는다.
 - clean: 규칙 필드 `age_depth`를 추가하고 `chrome-code-sign-clone`에 2를 준다. `older_than` 판정(최근 mtime·소켓)이 항목 하위 전체를 두 번 걸어 맥에서 이 규칙이 매번 규칙별 상한 3분에 걸려 건너뛰어지던 문제를 고친다. `age_depth`가 있으면 항목에서 그 깊이까지만 보고(`diskusage.ActiveShallow`), 깊은 하위 변경은 보지 않는다. 1일 미만·열린 사본 제외는 그대로다.

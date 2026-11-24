@@ -146,8 +146,16 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 	}
 	line := progress.Start(os.Stderr, showProgress, waitLine("후보 찾는 중"))
 	items, skipped := cleanup.Collect(collectRules, env, providers)
+	lsofStart := time.Now()
 	openFiles, lsofErr := cleanup.OpenFiles(env.CommandTimeout)
+	if env.OnPhase != nil {
+		env.OnPhase("lsof", time.Since(lsofStart), lsofErr != nil)
+	}
+	inuseStart := time.Now()
 	cleanup.MarkInUse(items, openFiles, lsofErr)
+	if env.OnPhase != nil {
+		env.OnPhase("inuse", time.Since(inuseStart), false)
+	}
 	line.Stop()
 	for _, s := range skipped {
 		st.warn(errOut, "건너뜀: %s", s)

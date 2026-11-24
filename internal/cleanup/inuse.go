@@ -82,9 +82,7 @@ func dropBusyEntries(it *Item, openFiles []string) {
 		it.Note = "실행 중인 프로세스가 사용 중"
 		return
 	}
-	it.Note = fmt.Sprintf("사용 중인 %d개 제외", len(it.Paths)-len(idle))
-	it.Paths = idle
-	it.Size = measurePaths(idle)
+	remeasure(it, idle, nil, fmt.Sprintf("사용 중인 %d개 제외", len(it.Paths)-len(idle)))
 }
 
 // dropBusyFiles removes files that a process has open from a files item:
@@ -107,8 +105,6 @@ func dropBusyFiles(it *Item, openFiles []string) {
 		it.Status = StatusInUse
 		it.Note = "실행 중인 프로세스가 사용 중"
 	default:
-		it.Note = fmt.Sprintf("사용 중인 %d개 제외", len(it.Paths)-len(idle))
-		it.Paths = idle
-		it.Size = measurePaths(idle)
+		remeasure(it, idle, nil, fmt.Sprintf("사용 중인 %d개 제외", len(it.Paths)-len(idle)))
 	}
 }

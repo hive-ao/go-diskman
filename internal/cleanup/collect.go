@@ -178,7 +178,11 @@ func Collect(rules []Rule, env Env, providers map[string]Provider) ([]Item, []st
 		env.OnPhase("measure", time.Since(measureStart), len(unmeasured) > 0)
 	}
 	skipped = append(skipped, unmeasured...)
+	dedupeStart := time.Now()
 	items = dedupe(items, env)
+	if env.OnPhase != nil {
+		env.OnPhase("dedupe", time.Since(dedupeStart), false)
+	}
 
 	out := items[:0]
 	for _, it := range items {
@@ -366,6 +370,39 @@ func measure(items []Item, env Env, stop <-chan struct{}) ([]Item, []string) {
 	return kept, skipped
 }
 
+// remeasureBudget bounds the re-measuring of an item whose path list shrank
+// after it was sized (dedupe, in-use entries dropped).
+var remeasureBudget = 30 * time.Second
+
+// remeasure replaces it.Paths with paths and sizes the item again the same way
+// measure does: clone_shared samples one path, the walk is time-bounded and
+// keeps partial results. note, when set, is kept ahead of any measure note.
+// If nothing could be measured in time, the old size is scaled by the share of
+// paths kept — an estimate, and the note says so.
+func remeasure(it *Item, paths []string, ex *Excluder, note string) {
+	oldSize, oldN := it.Size, len(it.Paths)
+	stop := make(chan struct{})
+	timer := time.AfterFunc(remeasureBudget, func() { close(stop) })
+	defer timer.Stop()
+	tmp := Item{Rule: it.Rule, Paths: paths, Status: it.Status}
+	kept, _ := measure([]Item{tmp}, Env{Exclude: ex}, stop)
+	it.Paths = paths
+	notes := []string{}
+	if note != "" {
+		notes = append(notes, note)
+	}
+	if len(kept) == 1 {
+		it.Size = kept[0].Size
+		if kept[0].Note != "" {
+			notes = append(notes, kept[0].Note)
+		}
+	} else if oldN > 0 {
+		it.Size = oldSize * int64(len(paths)) / int64(oldN)
+		notes = append(notes, "크기 다시 계산이 시간 제한에 걸려 이전 크기에서 비례해 추정")
+	}
+	it.Note = strings.Join(notes, " · ")
+}
+
 // interleave returns the tasks of every queue round-robin: the first of each,
 // then the second of each, and so on, so a long queue cannot push the short
 // ones behind it.
@@ -445,8 +482,7 @@ func dedupe(items []Item, env Env) []Item {
 				continue
 			}
 			if len(keep) != len(it.Paths) {
-				it.Paths = keep
-				it.Size, _ = measureExcluding(keep, env.Exclude)
+				remeasure(&it, keep, env.Exclude, "")
 			}
 			for _, p := range keep {
 				claimed[p] = true

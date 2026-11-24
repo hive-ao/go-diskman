@@ -166,3 +166,42 @@ func TestMeasureCloneSharedShowsOneCloneSize(t *testing.T) {
 		t.Fatalf("kept = %+v skipped = %v, want size %d over 5 paths with a clone note", kept, skipped, one)
 	}
 }
+
+// An in-use clone dropped after sizing must not make the item re-walk every
+// remaining clone: a clone_shared item keeps showing one clone's size.
+func TestDropBusyEntriesCloneSharedKeepsOneCloneSize(t *testing.T) {
+	dir := t.TempDir()
+	var paths []string
+	for i := 0; i < 6; i++ {
+		p := filepath.Join(dir, fmt.Sprintf("c%d", i))
+		mkfile(t, filepath.Join(p, "f"), 4096)
+		paths = append(paths, p)
+	}
+	one := measurePaths(paths[:1])
+	it := Item{Rule: &Rule{ID: "r", CloneShared: true}, Paths: paths, Size: one, Status: StatusReady}
+	dropBusyEntries(&it, []string{filepath.Join(paths[0], "f")})
+	if len(it.Paths) != 5 || it.Size != one || !strings.Contains(it.Note, "사용 중인 1개 제외") || !strings.Contains(it.Note, "복제") {
+		t.Fatalf("item = %+v, want 5 paths, size %d, in-use and clone notes", it, one)
+	}
+}
+
+// Re-sizing after the path list shrinks is time-bounded: out of time the item
+// still gets a size (partial or scaled from the old one) and a note, never a
+// silent full walk.
+func TestRemeasureIsTimeBounded(t *testing.T) {
+	dir := t.TempDir()
+	var paths []string
+	for i := 0; i < 300; i++ {
+		p := filepath.Join(dir, fmt.Sprintf("p%03d", i))
+		mkfile(t, filepath.Join(p, "f"), 4096)
+		paths = append(paths, p)
+	}
+	old := remeasureBudget
+	remeasureBudget = time.Nanosecond
+	t.Cleanup(func() { remeasureBudget = old })
+	it := Item{Rule: &Rule{ID: "r"}, Paths: paths, Size: 3000, Status: StatusReady}
+	remeasure(&it, paths[:150], nil, "")
+	if len(it.Paths) != 150 || it.Size <= 0 || it.Note == "" {
+		t.Fatalf("item = %+v, want 150 paths with a size and a time-limit note", it)
+	}
+}
