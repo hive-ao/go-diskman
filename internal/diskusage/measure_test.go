@@ -101,3 +101,30 @@ func TestContainsSocket(t *testing.T) {
 		t.Error("dir without sockets must not be reported")
 	}
 }
+
+func TestActiveShallowStopsAtDepth(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a", "b", "c", "d", "deep.txt"), 100)
+	writeFile(t, filepath.Join(dir, "a", "near.txt"), 100)
+	old := time.Now().Add(-48 * time.Hour)
+	cutoff := time.Now().Add(-24 * time.Hour)
+	for _, p := range []string{dir, filepath.Join(dir, "a"), filepath.Join(dir, "a", "b"), filepath.Join(dir, "a", "b", "c"),
+		filepath.Join(dir, "a", "b", "c", "d"), filepath.Join(dir, "a", "near.txt")} {
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// deep.txt keeps its fresh mtime; it sits four levels below dir.
+	if ActiveShallow(dir, cutoff, 2) {
+		t.Error("a change below the depth limit must not be seen")
+	}
+	if !ActiveShallow(dir, cutoff, 5) {
+		t.Error("a change within the depth limit must be seen")
+	}
+	if err := os.Chtimes(filepath.Join(dir, "a", "near.txt"), time.Now(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !ActiveShallow(dir, cutoff, 2) {
+		t.Error("a change at depth 2 must be seen")
+	}
+}

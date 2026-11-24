@@ -2,6 +2,7 @@
 
 ## 2026-11-24
 
+- clean: 규칙 필드 `age_depth`를 추가하고 `chrome-code-sign-clone`에 2를 준다. `older_than` 판정(최근 mtime·소켓)이 항목 하위 전체를 두 번 걸어 맥에서 이 규칙이 매번 규칙별 상한 3분에 걸려 건너뛰어지던 문제를 고친다. `age_depth`가 있으면 항목에서 그 깊이까지만 보고(`diskusage.ActiveShallow`), 깊은 하위 변경은 보지 않는다. 1일 미만·열린 사본 제외는 그대로다.
 - clean: `--only <id>`가 고른 규칙만 후보를 재고(Collect) 그 후보에만 lsof·사용 중 표시를 돈다. 전에는 전체 규칙을 다 잰 뒤 거르느라 `--only gradle-daemon-logs` 하나에도 5분 넘게 CPU를 썼다. 없는 id는 전과 같은 오류(`후보에 없는 규칙 ID`)이며 잴 일을 시작하기 전에 낸다. `--discover`와 `--only` 없는 실행은 그대로다.
 
 ## 2026-11-23

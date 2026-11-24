@@ -3,6 +3,7 @@
 package cleanup
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -244,5 +245,34 @@ func TestCollectUserXDirRuleSkipsOpenAndRecentClones(t *testing.T) {
 	}
 	if err := checkPath(env.UserXDir, env); err == nil {
 		t.Error("the X folder itself must stay forbidden")
+	}
+}
+
+func TestCollectAgeDepthDoesNotWalkDeep(t *testing.T) {
+	env := testEnv(t)
+	env.UserXDir = realPath(t.TempDir())
+	base := filepath.Join(env.UserXDir, "com.google.Chrome.code_sign_clone")
+	clone := filepath.Join(base, "code_sign_clone.deep")
+	fresh := filepath.Join(base, "code_sign_clone.fresh")
+	for i := 0; i < 200; i++ {
+		mkfile(t, filepath.Join(clone, "Google Chrome.app", "Contents", "Frameworks", "x", fmt.Sprintf("f%d", i)), 1)
+	}
+	mkfile(t, filepath.Join(fresh, "Google Chrome.app", "f"), 1)
+	old := time.Now().Add(-3 * 24 * time.Hour)
+	touchTree(t, clone, old)
+	touchTree(t, fresh, old)
+	// A recent write far below the clone is not looked at...
+	if err := os.Chtimes(filepath.Join(clone, "Google Chrome.app", "Contents", "Frameworks", "x", "f7"), time.Now(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// ...but a recent entry near the top still keeps a clone out.
+	if err := os.Chtimes(filepath.Join(fresh, "Google Chrome.app", "f"), time.Now(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	rules := []Rule{{ID: "clone", Group: GroupSafe, Action: ActionContents, AgeDepth: 2,
+		OlderThan: Duration(24 * time.Hour), Paths: []string{"$USER_X_DIR/com.google.Chrome.code_sign_clone"}}}
+	items, skipped := Collect(rules, env, nil)
+	if len(items) != 1 || len(items[0].Paths) != 1 || items[0].Paths[0] != clone {
+		t.Fatalf("items = %+v skipped = %v, want only the deep clone", items, skipped)
 	}
 }

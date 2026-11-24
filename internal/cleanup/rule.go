@@ -56,6 +56,11 @@ type Rule struct {
 	Requires  string   `yaml:"requires"`
 	App       string   `yaml:"app"`
 	OlderThan Duration `yaml:"older_than"`
+	// AgeDepth limits the older_than judgement (newest mtime, unix sockets)
+	// to the entry and its descendants down to this many levels. Zero judges
+	// the whole subtree. Use it for entries that hold huge trees whose
+	// directories change whenever anything inside does (app bundle copies).
+	AgeDepth int `yaml:"age_depth"`
 	// NameGlob lists file-name patterns (* ? [...]) for action: files.
 	NameGlob []string `yaml:"name_glob"`
 	Marker   []string `yaml:"marker"`

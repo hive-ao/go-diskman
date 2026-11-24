@@ -168,6 +168,9 @@ func validateRule(r Rule) error {
 	if len(r.Paths) == 0 {
 		return errors.New("paths가 없음")
 	}
+	if r.AgeDepth < 0 || (r.AgeDepth > 0 && (r.OlderThan <= 0 || r.Action == ActionFiles)) {
+		return errors.New("age_depth는 older_than이 있는 규칙에서 0 이상으로만 씀(action: files 제외)")
+	}
 	if r.Action != ActionFiles && len(r.NameGlob) > 0 {
 		return errors.New("name_glob은 action: files에서만 씀")
 	}

@@ -250,7 +250,7 @@ func collectOlder(r *Rule, dir, app string, env Env, skipped *[]string) (Item, b
 			*skipped = append(*skipped, fmt.Sprintf("%s: %s (%v)", r.ID, p, err))
 			continue
 		}
-		if !stale(p, cutoff) {
+		if !stale(r, p, cutoff) {
 			continue
 		}
 		it.Paths = append(it.Paths, p)
@@ -781,6 +781,10 @@ func mergeByApp(items []Item) []Item {
 
 // stale reports whether an older_than entry may be deleted: nothing under
 // it changed since cutoff and it holds no unix socket (ssh-agent, tmux).
-func stale(p string, cutoff time.Time) bool {
+// With r.AgeDepth set only that many levels are looked at.
+func stale(r *Rule, p string, cutoff time.Time) bool {
+	if r.AgeDepth > 0 {
+		return !diskusage.ActiveShallow(p, cutoff, r.AgeDepth)
+	}
 	return !diskusage.NewerThan(p, cutoff) && !diskusage.ContainsSocket(p)
 }

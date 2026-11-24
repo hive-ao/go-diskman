@@ -70,6 +70,33 @@ func NewerThan(path string, cutoff time.Time) bool {
 	return found
 }
 
+// ActiveShallow reports whether path, or anything at most depth levels below
+// it, was modified after cutoff or is a unix socket. Unlike NewerThan it never
+// descends further, so its cost does not grow with the size of the tree.
+// Symlinks are not followed and unreadable directories count as quiet.
+func ActiveShallow(path string, cutoff time.Time, depth int) bool {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return false
+	}
+	if info.ModTime().After(cutoff) || info.Mode()&fs.ModeSocket != 0 {
+		return true
+	}
+	if depth <= 0 || !info.IsDir() || IsBlocked(path) {
+		return false
+	}
+	entries, err := ReadDirLimited(path)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if ActiveShallow(filepath.Join(path, e.Name()), cutoff, depth-1) {
+			return true
+		}
+	}
+	return false
+}
+
 var errStop = errors.New("stop")
 
 // walk calls visit for path and every entry beneath it (without following

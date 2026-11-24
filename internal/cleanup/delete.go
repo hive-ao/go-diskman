@@ -68,7 +68,7 @@ func Delete(item Item, env Env, providers map[string]Provider) Result {
 			continue
 		}
 		// older_than entries may have been written to since they were listed.
-		if r.OlderThan > 0 && (!ownedByMe(p) || !stale(p, cutoff)) {
+		if r.OlderThan > 0 && (!ownedByMe(p) || !stale(r, p, cutoff)) {
 			problems = append(problems, fmt.Sprintf("%s: 목록을 만든 뒤 변경됨", p))
 			continue
 		}
