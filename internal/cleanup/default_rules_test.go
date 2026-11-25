@@ -3,8 +3,11 @@
 package cleanup
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -83,5 +86,54 @@ func TestCollectDropsDuplicatePaths(t *testing.T) {
 
 	if len(items) != 1 || items[0].Rule.ID != "first" {
 		t.Errorf("items = %+v, want only the first rule's item", items)
+	}
+}
+
+// go-build-cache-stale: 3시간 넘게 안 쓰인 캐시 파일만 후보·삭제, 최근 파일과 맨 위 관리 파일은 남는다.
+func TestGoBuildCacheStaleRule(t *testing.T) {
+	for goos, data := range map[string][]byte{"darwin": darwinRules, "linux": linuxRules} {
+		t.Run(goos, func(t *testing.T) {
+			var rules []Rule
+			if err := yaml.Unmarshal(data, &rules); err != nil {
+				t.Fatal(err)
+			}
+			var rule *Rule
+			for i := range rules {
+				if rules[i].ID == "go-build-cache-stale" {
+					rule = &rules[i]
+				}
+			}
+			if rule == nil {
+				t.Fatal("go-build-cache-stale rule is missing")
+			}
+			r := *rule
+			r.Requires = "" // 이 기계에 go가 없어도 규칙 모양만 시험한다
+			env := testEnv(t)
+			dir := filepath.Join(env.Home, strings.TrimPrefix(r.Paths[0], "~/"))
+			old := time.Now().Add(-4 * time.Hour)
+			recent := time.Now().Add(-10 * time.Minute)
+			files := map[string]time.Time{
+				"ab/abc123-a": old, "ab/abc123-d": old, "ab/new-a": recent,
+				"trim.txt": old, "README": old, "testexpire.txt": old,
+			}
+			for f, mt := range files {
+				p := filepath.Join(dir, f)
+				mkfile(t, p, 8192)
+				if err := os.Chtimes(p, mt, mt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			items, _ := Collect([]Rule{r}, env, nil)
+			if len(items) != 1 || len(items[0].Paths) != 2 {
+				t.Fatalf("items = %+v, want 2 stale cache files", items)
+			}
+			Delete(items[0], env, nil)
+			for f, want := range map[string]bool{"ab/abc123-a": false, "ab/abc123-d": false, "ab/new-a": true,
+				"trim.txt": true, "README": true, "testexpire.txt": true} {
+				if exists(filepath.Join(dir, f)) != want {
+					t.Errorf("%s exists=%v, want %v", f, !want, want)
+				}
+			}
+		})
 	}
 }

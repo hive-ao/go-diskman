@@ -455,6 +455,7 @@ clean:
 | id | 경로 / 방식 | 근거 |
 |---|---|---|
 | `go-build-cache` | `go clean -cache` (`~/Library/Caches/go-build`, 31GB) | 컴파일 캐시 |
+| `go-build-cache-stale` | `files` — go-build 아래 `*-a`·`*-d` 중 mtime 3시간 이상, `requires: go` (macOS `~/Library/Caches/go-build`, Linux `~/.cache/go-build`) | Go는 쓰는 캐시 항목의 mtime을 한 시간에 한 번 갱신하므로 몇 시간 넘은 파일은 도는 빌드가 읽지 않는다. 그래서 Go 빌드·시험이 도는 중에도 지울 수 있다(`go-build-cache`는 통째라 못 함). `trim.txt`·`README`·`testexpire.txt` 같은 맨 위 관리 파일은 이름이 달라 제외. 실캐시(파일 31만 개) dry-run 약 5초로 규칙별 상한에 안 걸린다 |
 | `docker-build-cache` | provider (21GB) | BuildKit 캐시. 볼륨·이미지 무관 |
 | `npm-cache` | `~/.npm/_cacache` contents (3.5GB) | npm이 재다운로드 |
 | `npx-cache` | `~/.npm/_npx` contents (2.7GB) | npx 실행 시 재설치 |

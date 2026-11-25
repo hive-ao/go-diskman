@@ -13,6 +13,17 @@
   reason: go build·go test가 컴파일 결과를 재사용하려고 쌓는 캐시. 사용자 데이터 없음
   regen: 다음 빌드 때 다시 채워짐(첫 빌드가 느려짐)
 
+- id: go-build-cache-stale
+  name: Go 빌드 캐시(3시간 이상 안 쓰인 파일)
+  group: safe
+  paths: [~/Library/Caches/go-build]
+  action: files
+  name_glob: ["*-a", "*-d"]
+  older_than: 3h
+  requires: go
+  reason: go build·go test 캐시 항목(`*-a` 액션 기록·`*-d` 출력) 중 3시간 넘게 안 쓰인 것. Go는 쓰는 항목의 mtime을 한 시간에 한 번 갱신하므로 도는 빌드가 읽지 않는다. trim.txt 같은 맨 위 관리 파일은 이름이 달라 제외. 사용자 데이터 없음
+  regen: 다음 빌드 때 필요한 것만 다시 컴파일됨
+
 - id: docker-build-cache
   name: Docker 빌드 캐시
   group: safe
