@@ -41,6 +41,10 @@ type Item struct {
 	Estimate bool
 	Status   ItemStatus
 	Note     string
+	// Overlaps means the item lies inside another listed item (rule
+	// keep_nested), so its Size is already part of that item's Size and must
+	// not be added to a total.
+	Overlaps bool
 }
 
 // Provider handles rules whose targets cannot be described as paths, such
@@ -455,6 +459,9 @@ func measurePaths(paths []string) int64 {
 func dedupe(items []Item, env Env) []Item {
 	roots := map[string]bool{}
 	for _, it := range items {
+		if it.Rule.KeepNested {
+			continue
+		}
 		for _, p := range it.Paths {
 			roots[p] = true
 		}
@@ -471,6 +478,11 @@ func dedupe(items []Item, env Env) []Item {
 	claimed := map[string]bool{}
 	out := items[:0]
 	for _, it := range items {
+		if it.Rule.KeepNested {
+			it.Overlaps = insideAny(it.Paths, roots)
+			out = append(out, it)
+			continue
+		}
 		if it.Rule.Action == ActionFiles {
 			var keep []string
 			for _, p := range it.Paths {
@@ -506,6 +518,18 @@ func dedupe(items []Item, env Env) []Item {
 		out = append(out, it)
 	}
 	return out
+}
+
+// insideAny reports whether any path lies inside, or is, one of the roots.
+func insideAny(paths []string, roots map[string]bool) bool {
+	for _, p := range paths {
+		for q := p; q != "/" && q != "."; q = filepath.Dir(q) {
+			if roots[q] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Location is a short display string for the item: its Label, or its

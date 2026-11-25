@@ -276,3 +276,39 @@ func TestCollectAgeDepthDoesNotWalkDeep(t *testing.T) {
 		t.Fatalf("items = %+v skipped = %v, want only the deep clone", items, skipped)
 	}
 }
+
+func TestCollectKeepNestedKeepsPartialRuleNextToWhole(t *testing.T) {
+	env := testEnv(t)
+	root := filepath.Join(env.Home, "Library", "Caches", "go-build")
+	old := time.Now().Add(-10 * time.Hour)
+	mkfile(t, filepath.Join(root, "ab", "x-a"), 4096)
+	_ = os.Chtimes(filepath.Join(root, "ab", "x-a"), old, old)
+	mkfile(t, filepath.Join(env.Home, ".cache", "uv", "y"), 4096)
+	mkfile(t, filepath.Join(env.Home, ".cache", "other"), 4096)
+	rules := []Rule{
+		{ID: "whole", Group: GroupSafe, Action: ActionContents, Paths: []string{"~/Library/Caches/go-build"}},
+		{ID: "stale", Group: GroupSafe, Action: ActionFiles, Paths: []string{"~/Library/Caches/go-build"},
+			NameGlob: []string{"*-a"}, OlderThan: Duration(time.Hour), KeepNested: true},
+		{ID: "uv", Group: GroupSafe, Action: ActionContents, Paths: []string{"~/.cache/uv"}},
+		{ID: "all-cache", Group: GroupReview, Action: ActionContents, Paths: []string{"~/.cache"}},
+	}
+
+	items, _ := Collect(rules, env, nil)
+
+	got := map[string]Item{}
+	for _, it := range items {
+		got[it.Rule.ID] = it
+	}
+	if _, ok := got["whole"]; !ok {
+		t.Errorf("whole missing: %+v", items)
+	}
+	if s, ok := got["stale"]; !ok || !s.Overlaps {
+		t.Errorf("stale must be listed and marked Overlaps: %+v", items)
+	}
+	if _, ok := got["uv"]; ok {
+		t.Errorf("uv nested in all-cache must still be dropped: %+v", items)
+	}
+	if _, ok := got["all-cache"]; !ok {
+		t.Errorf("all-cache missing: %+v", items)
+	}
+}

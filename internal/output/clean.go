@@ -226,7 +226,9 @@ func shortHome(p, home string) string {
 func CleanHeader(items []cleanup.Item, refilled int64) string {
 	var total int64
 	for _, it := range items {
-		total += it.Size
+		if !it.Overlaps {
+			total += it.Size
+		}
 	}
 	header := fmt.Sprintf("🧹 후보 %d개 · 합계 %s", len(items), FormatSize(total))
 	if refilled > 0 {

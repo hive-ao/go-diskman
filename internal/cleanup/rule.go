@@ -65,6 +65,11 @@ type Rule struct {
 	// share blocks, so summing their sizes overstates what deleting frees by
 	// orders of magnitude. The displayed size is that of one entry.
 	CloneShared bool `yaml:"clone_shared"`
+	// KeepNested keeps the item in the list even when its paths lie inside
+	// another item's path. Use it for a partial choice (stale files of a
+	// cache) next to the whole-cache rule. Such an item never absorbs or is
+	// absorbed by the enclosing item; Item.Overlaps marks it so totals skip it.
+	KeepNested bool `yaml:"keep_nested"`
 	// NameGlob lists file-name patterns (* ? [...]) for action: files.
 	NameGlob []string `yaml:"name_glob"`
 	Marker   []string `yaml:"marker"`
