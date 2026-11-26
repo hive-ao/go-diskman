@@ -55,10 +55,21 @@ WSL2 디스크는 Windows에서 `ext4.vhdx` 파일 하나다. 안에서 지워�
   group·action·older_than·reason·regen은 macOS 규칙 것을 그대로 옮기고, 경로가 다른 것은 reason에 Linux 경로 근거(도구의 XDG 기본값)를 적는다.
 - 넣지 않는 것: chrome·edge·jetbrains(캐시·로그·옛 버전)·electron(두 규칙)·vscode-vsix·google-drive-logs·user-logs·jdtls — 이 앱들은 WSL에선 Windows 쪽에 있다.
   tmp-old는 review로 둔다 — WSL의 /tmp에는 다른 도구의 스크래치 상태 폴더도 있다. thumbnails·snap 옛 리비전·프로젝트별 node_modules/build/target은 넣지 않는다(GUI 썸네일 거의 없음, 경로를 사람이 고르는 일).
-  sudo 영역(apt 캐시·journald)은 비목표(`design-clean.md`).
+  sudo 영역은 지우지 않고 「시스템 영역」 표로 크기·명령만 보인다.
 - 안전장치: 허용 루트는 `$HOME`과 `Env.TmpDir`(Linux `/tmp`) — 이미 `DefaultEnv`가 `/private/tmp`가 없으면 `/tmp`를 쓴다. 금지 경로의 `~/Library…`는 Linux에서 무의미하지만 그대로 둔다.
 - 쓰는 중 표시: Linux는 `lsof` 대신 `/proc/<pid>/fd`의 링크를 읽는다(내 uid 프로세스만). WSL 배포판에 `lsof`가 없는 경우가 흔하고, `/proc`는 늘 있다.
   읽기 실패는 지금 `lsof` 실패와 같게 다룬다(사용 중 쪽).
+
+### 시스템 영역 (sudo, `action: manual`)
+
+지우지 않는다 — 크기와 사람이 칠 명령만 목록에 낸다(형식·동작은 `design-clean.md` 「사람 명령 항목」). 크기가 0이거나 경로가 없으면 내지 않고, 권한 거부가 섞이면 「최소 N」이다.
+
+| id | 경로 | 건넬 명령 | 근거 |
+|---|---|---|---|
+| journald | `/var/log/journal` | `sudo journalctl --vacuum-size=200M` | systemd 저널. WSL 실측에서 의미 있는 크기(약 1.2G)는 이것 하나였다 |
+| apt-cache | `/var/cache/apt/archives` | `sudo apt-get clean` | 설치에 쓴 .deb 다운로드본, 다시 받으면 된다 |
+| rotated-logs | `/var/log` 아래 `*.gz`·`*.[0-9]` | `sudo find /var/log -type f \( -name '*.gz' -o -name '*.[0-9]' \) -delete` | logrotate가 묶어 둔 옛 로그만. 현재 로그는 건드리지 않는다 |
+| crash-dumps | `/var/crash` | `sudo rm -f /var/crash/*` | apport 크래시 보고서 |
 
 ## 메모리 (`mem`)
 

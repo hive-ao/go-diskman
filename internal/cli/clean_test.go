@@ -461,3 +461,67 @@ func TestCleanOnlyUnknownIDFailsBeforeMeasuring(t *testing.T) {
 		t.Errorf("measured %v before rejecting the unknown id", cp.seen)
 	}
 }
+
+// manualRuleEnv adds an action: manual rule over a readable temp directory.
+func manualRuleEnv(t *testing.T) string {
+	t.Helper()
+	keep := unattendedEnv(t, false)
+	target := filepath.Join(t.TempDir(), "sysarea")
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "blob"), make([]byte, 64*1024), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	conf := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "diskman", "rules.yaml")
+	rules := "- id: m-sys\n  name: 시스템 영역\n  action: manual\n  paths: [" + target + "]\n" +
+		"  manual_command: sudo rm -rf " + target + "\n  reason: 테스트\n"
+	if err := os.WriteFile(conf, []byte(rules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = keep
+	return target
+}
+
+func TestCleanYesSkipsManualItem(t *testing.T) {
+	target := manualRuleEnv(t)
+	code, out := exitCodeOf(t, "clean", "--yes", "--only", "m-sys", "--format", "json")
+	if code != cliutil.ExitOK {
+		t.Fatalf("exit code = %d, out %q", code, out)
+	}
+	e := decodeOne(t, out)
+	if !e.OK || len(e.Data.Results) != 1 {
+		t.Fatalf("envelope = %+v", e)
+	}
+	r := e.Data.Results[0]
+	if r.Outcome != "skipped" || r.Freed != 0 || !strings.Contains(r.Reason, "사람 명령 항목은 실행하지 않는다") {
+		t.Errorf("result = %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(target, "blob")); err != nil {
+		t.Errorf("manual item deleted something: %v", err)
+	}
+}
+
+func TestCleanListJSONCarriesManualKindAndCommand(t *testing.T) {
+	target := manualRuleEnv(t)
+	code, out := exitCodeOf(t, "clean", "--only", "m-sys", "--format", "json")
+	if code != cliutil.ExitOK {
+		t.Fatalf("exit code = %d, out %q", code, out)
+	}
+	var data struct {
+		Items []struct {
+			ID      string `json:"id"`
+			Kind    string `json:"kind"`
+			Command string `json:"command"`
+			Status  string `json:"status"`
+			Size    int64  `json:"size"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(out), &data); err != nil || len(data.Items) != 1 {
+		t.Fatalf("out %q err %v", out, err)
+	}
+	it := data.Items[0]
+	if it.Kind != "manual" || it.Status != "manual" || it.Command != "sudo rm -rf "+target || it.Size < 64*1024 {
+		t.Errorf("item = %+v", it)
+	}
+}

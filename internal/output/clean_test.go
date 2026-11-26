@@ -125,3 +125,44 @@ func TestCleanListBlockedDirsOmittedWhenEmpty(t *testing.T) {
 		t.Errorf("blocked_dirs missing: %s", b)
 	}
 }
+
+func manualItems() []cleanup.Item {
+	rule := func(id string) *cleanup.Rule {
+		return &cleanup.Rule{ID: id, Name: id, Group: cleanup.GroupManual, Action: cleanup.ActionManual}
+	}
+	return append(cleanItems(),
+		cleanup.Item{Rule: rule("journald"), Paths: []string{"/var/log/journal"}, Size: 1 << 30,
+			Status: cleanup.StatusManual, Command: "sudo journalctl --vacuum-size=200M", SizeMin: true},
+		cleanup.Item{Rule: rule("blind"), Paths: []string{"/var/crash"},
+			Status: cleanup.StatusManual, Command: "sudo rm -f /var/crash/*", SizeUnknown: true})
+}
+
+func TestWriteCleanListShowsManualCommandsAndMinimum(t *testing.T) {
+	var buf bytes.Buffer
+	if err := WriteCleanList(&buf, FormatHuman, manualItems(), 0, nil, nil, "/h"); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	for _, want := range []string{"최소 1.0GB", "크기 모름", "↳ sudo journalctl --vacuum-size=200M", "사람 명령 2개", "후보 2개 · 합계 9.0GB"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestCleanListJSONManualFields(t *testing.T) {
+	data := CleanList(manualItems(), 0, nil, nil)
+	got := map[string]CleanItem{}
+	for _, it := range data.Items {
+		got[it.ID] = it
+	}
+	if j := got["journald"]; j.Kind != "manual" || j.Command != "sudo journalctl --vacuum-size=200M" || !j.SizeMin || j.Status != cleanup.StatusManual {
+		t.Errorf("journald = %+v", j)
+	}
+	if b := got["blind"]; b.Kind != "manual" || !b.SizeUnknown || b.Size != 0 {
+		t.Errorf("blind = %+v", b)
+	}
+	if g := got["go-mod-cache"]; g.Kind != "delete" || g.Command != "" {
+		t.Errorf("go-mod-cache = %+v", g)
+	}
+}

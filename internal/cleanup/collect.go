@@ -25,6 +25,7 @@ const (
 	StatusReady       ItemStatus = "ready"
 	StatusInUse       ItemStatus = "in-use"      // a process has files open under it
 	StatusUnavailable ItemStatus = "unavailable" // size or deletion cannot be determined (e.g. Docker not running)
+	StatusManual      ItemStatus = "manual"      // a person runs Item.Command; diskman never deletes it
 )
 
 // Item is one selectable deletion candidate.
@@ -45,6 +46,12 @@ type Item struct {
 	// keep_nested), so its Size is already part of that item's Size and must
 	// not be added to a total.
 	Overlaps bool
+	// Command is the command a person runs themselves (action: manual items).
+	Command string
+	// SizeMin means Size is a lower bound: some entries could not be read.
+	SizeMin bool
+	// SizeUnknown means nothing could be measured (manual items only).
+	SizeUnknown bool
 }
 
 // Provider handles rules whose targets cannot be described as paths, such
@@ -190,7 +197,7 @@ func Collect(rules []Rule, env Env, providers map[string]Provider) ([]Item, []st
 
 	out := items[:0]
 	for _, it := range items {
-		if it.Size > 0 || it.Status == StatusUnavailable {
+		if it.Size > 0 || it.Status == StatusUnavailable || (it.Status == StatusManual && it.SizeUnknown) {
 			out = append(out, it)
 		}
 	}
@@ -215,12 +222,17 @@ func collectRule(r *Rule, env Env, providers map[string]Provider) ruleResult {
 		return res
 	}
 
+	var manualPaths []string
 	for _, pattern := range r.Paths {
 		for _, m := range expand(pattern, env) {
 			if !hasMarker(m.appRoot, r.Marker) || env.Exclude.Match(m.path) {
 				continue
 			}
 			app := strings.ReplaceAll(r.App, "{1}", m.capture)
+			if r.Action == ActionManual {
+				manualPaths = append(manualPaths, m.path)
+				continue
+			}
 			if r.Action == ActionFiles {
 				if it, ok := collectFiles(r, m.path, env, &res.skipped); ok {
 					res.items = append(res.items, it)
@@ -239,6 +251,11 @@ func collectRule(r *Rule, env Env, providers map[string]Provider) ruleResult {
 			}
 			res.items = append(res.items, Item{Rule: r, Paths: []string{m.path}, App: app,
 				Estimate: r.Estimate == "max", Status: StatusReady})
+		}
+	}
+	if r.Action == ActionManual {
+		if it, ok := collectManual(r, manualPaths); ok {
+			res.items = append(res.items, it)
 		}
 	}
 	return res
@@ -336,7 +353,7 @@ func measure(items []Item, env Env, stop <-chan struct{}) ([]Item, []string) {
 	queues := make([][]task, 0, len(items))
 	var tasks int
 	for i := range items {
-		if items[i].Size > 0 || items[i].Rule.Provider != "" {
+		if items[i].Size > 0 || items[i].Rule.Provider != "" || items[i].Status == StatusManual {
 			continue
 		}
 		paths := items[i].Paths
@@ -499,7 +516,7 @@ func measurePaths(paths []string) int64 {
 func dedupe(items []Item, env Env) []Item {
 	roots := map[string]bool{}
 	for _, it := range items {
-		if it.Rule.KeepNested {
+		if it.Rule.KeepNested || it.Status == StatusManual {
 			continue
 		}
 		for _, p := range it.Paths {
@@ -518,6 +535,10 @@ func dedupe(items []Item, env Env) []Item {
 	claimed := map[string]bool{}
 	out := items[:0]
 	for _, it := range items {
+		if it.Status == StatusManual {
+			out = append(out, it) // never deleted, so it neither claims paths nor loses them
+			continue
+		}
 		if it.Rule.KeepNested {
 			it.Overlaps = insideAny(it.Paths, roots)
 			out = append(out, it)

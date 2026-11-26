@@ -24,6 +24,9 @@ type Result struct {
 	Reason  string   `json:"reason,omitempty"`
 }
 
+// ManualSkipReason is why Delete leaves action: manual items alone.
+const ManualSkipReason = "사람 명령 항목은 실행하지 않는다"
+
 // Delete deletes one item according to its rule. Each path is re-checked
 // with checkPath right before deletion. Freed is measured as the size
 // before minus the size after, except for provider items, where the
@@ -31,6 +34,11 @@ type Result struct {
 func Delete(item Item, env Env, providers map[string]Provider) Result {
 	r := item.Rule
 	res := Result{ID: r.ID, Paths: item.Paths}
+
+	if r.Action == ActionManual || item.Status == StatusManual {
+		res.Outcome, res.Reason = "skipped", ManualSkipReason
+		return res
+	}
 
 	if r.Provider != "" {
 		p, ok := providers[r.Provider]

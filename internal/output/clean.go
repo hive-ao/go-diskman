@@ -15,14 +15,23 @@ import (
 
 // GroupTitle is the display title of a cleanup group.
 func GroupTitle(g cleanup.Group) string {
-	if g == cleanup.GroupSafe {
+	switch g {
+	case cleanup.GroupSafe:
 		return "지워도 되는 것"
+	case cleanup.GroupManual:
+		return "사람이 직접 칠 명령 (sudo 영역 — diskman은 지우지 않음)"
 	}
 	return "확인이 필요한 것"
 }
 
 // ItemSize renders an item's size, prefixed with "최대" for estimates.
 func ItemSize(it cleanup.Item) string {
+	if it.SizeUnknown {
+		return "크기 모름"
+	}
+	if it.SizeMin {
+		return "최소 " + FormatSize(it.Size)
+	}
 	if it.Estimate {
 		return "최대 " + FormatSize(it.Size)
 	}
@@ -43,6 +52,15 @@ type CleanItem struct {
 	Note     string             `json:"note,omitempty"`
 	Reason   string             `json:"reason"`
 	Regen    string             `json:"regen"`
+	// Kind is "manual" for items a person handles with Command (diskman never
+	// deletes them) and "delete" for the rest.
+	Kind string `json:"kind"`
+	// Command is the command a person runs themselves (kind manual only).
+	Command string `json:"command,omitempty"`
+	// SizeMin means size is a lower bound: some entries were unreadable.
+	SizeMin bool `json:"size_min,omitempty"`
+	// SizeUnknown means nothing could be measured; size is 0 (kind manual only).
+	SizeUnknown bool `json:"size_unknown,omitempty"`
 	// NeedsManualReview marks items a person must judge (anything outside the safe group).
 	NeedsManualReview bool `json:"needs_manual_review,omitempty"`
 }
@@ -94,7 +112,12 @@ func CleanList(items []cleanup.Item, refilled int64, unruled []cleanup.Discovere
 	}
 	out := CleanListData{Refilled: refilled, Items: []CleanItem{}, Unruled: unruled, BlockedDirs: blocked}
 	for _, it := range SortByGroup(items) {
+		kind := "delete"
+		if it.Status == cleanup.StatusManual {
+			kind = "manual"
+		}
 		out.Items = append(out.Items, CleanItem{
+			Kind: kind, Command: it.Command, SizeMin: it.SizeMin, SizeUnknown: it.SizeUnknown,
 			ID: it.Rule.ID, Name: it.Rule.Name, Group: it.Rule.Group, Paths: it.Paths, Label: it.Label,
 			App: it.App, Size: it.Size, Estimate: it.Estimate, Status: it.Status, Note: it.Note,
 			Reason: it.Rule.Reason, Regen: it.Rule.Regen,
@@ -126,7 +149,7 @@ func RuleViews(rules []cleanup.Rule) []RuleView {
 // SortByGroup returns items with safe ones first, keeping order within a group.
 func SortByGroup(items []cleanup.Item) []cleanup.Item {
 	var out []cleanup.Item
-	for _, g := range []cleanup.Group{cleanup.GroupSafe, cleanup.GroupReview} {
+	for _, g := range []cleanup.Group{cleanup.GroupSafe, cleanup.GroupReview, cleanup.GroupManual} {
 		for _, it := range items {
 			if it.Rule.Group == g {
 				out = append(out, it)
@@ -166,6 +189,9 @@ func WriteCleanList(w io.Writer, format Format, items []cleanup.Item, refilled i
 			line += "   " + it.Note
 		}
 		fmt.Fprintln(w, strings.TrimRight(line, " "))
+		if it.Command != "" {
+			fmt.Fprintf(w, "      ↳ %s\n", it.Command)
+		}
 	}
 	WriteUnruled(w, unruled, home)
 	return nil
@@ -225,16 +251,43 @@ func shortHome(p, home string) string {
 // CleanHeader is the summary line shown above the candidate list.
 func CleanHeader(items []cleanup.Item, refilled int64) string {
 	var total int64
+	var n, manual int
 	for _, it := range items {
+		if it.Status == cleanup.StatusManual {
+			manual++ // diskman does not delete these, so they are not in the total
+			continue
+		}
+		n++
 		if !it.Overlaps {
 			total += it.Size
 		}
 	}
-	header := fmt.Sprintf("🧹 후보 %d개 · 합계 %s", len(items), FormatSize(total))
+	header := fmt.Sprintf("🧹 후보 %d개 · 합계 %s", n, FormatSize(total))
+	if manual > 0 {
+		header += fmt.Sprintf(" · 사람 명령 %d개", manual)
+	}
 	if refilled > 0 {
 		header += fmt.Sprintf(" · 지난 정리 이후 +%s 다시 참", FormatSize(refilled))
 	}
 	return header
+}
+
+// WriteManualCommands prints the commands of the manual items, which a person
+// runs themselves. Nothing is printed when there are none.
+func WriteManualCommands(w io.Writer, items []cleanup.Item) {
+	var manual []cleanup.Item
+	for _, it := range items {
+		if it.Status == cleanup.StatusManual {
+			manual = append(manual, it)
+		}
+	}
+	if len(manual) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "\n %s\n", GroupTitle(cleanup.GroupManual))
+	for _, it := range manual {
+		fmt.Fprintf(w, "  %-28s %12s\n      ↳ %s\n", it.Rule.Name, ItemSize(it), it.Command)
+	}
 }
 
 // WriteCleanResults renders what a deletion did, one line per item.

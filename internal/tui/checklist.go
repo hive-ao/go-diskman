@@ -197,14 +197,22 @@ func (m model) View() string {
 		}
 		line := fmt.Sprintf("%s%s %-28s %-50s %12s", cur, box, it.Rule.Name, it.Location(m.home), output.ItemSize(it))
 		if it.Status != cleanup.StatusReady {
-			line = dim + line + "   " + it.Note + reset
+			note := it.Note
+			if it.Command != "" {
+				note = "↳ " + it.Command
+			}
+			line = dim + line + "   " + note + reset
 		}
 		b.WriteString(line + "\n")
 	}
 
 	it := m.items[m.cursor]
 	fmt.Fprintf(&b, "\n%s왜: %s%s\n", dim, it.Rule.Reason, reset)
-	fmt.Fprintf(&b, "%s지우면: %s%s\n", dim, it.Rule.Regen, reset)
+	if it.Command != "" {
+		fmt.Fprintf(&b, "%sdiskman은 지우지 않음 — 사람이 직접 실행: %s%s\n", dim, it.Command, reset)
+	} else {
+		fmt.Fprintf(&b, "%s지우면: %s%s\n", dim, it.Rule.Regen, reset)
+	}
 	if it.Note != "" && it.Status == cleanup.StatusReady {
 		fmt.Fprintf(&b, "%s참고: %s%s\n", dim, it.Note, reset)
 	}

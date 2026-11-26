@@ -31,7 +31,8 @@
   stale 그룹은 분류가 아니다 — "지워도 된다"고 판단하지 않고 날짜·크기라는 사실만 보여 주며, 판단은 사람이 한다.
 - 홈 전체의 로그·임시 파일을 이름만 보고 지울 후보로 올리지 않는다(「로그·임시 파일」). 찾아서 보고하는 것까지만 한다.
 - 휴지통으로 옮기지 않는다. 캐시를 휴지통에 넣으면 공간이 회수되지 않는다. 영구 삭제다.
-- `sudo`/root 권한이 필요한 영역(`/Library/Caches`, 시스템 로그 등)은 다루지 않는다.
+- `sudo`/root 권한이 필요한 영역은 **지우지 않는다** — 크기와 사람이 칠 명령만 보인다(`action: manual`, 아래 「사람 명령 항목」).
+  diskman은 여전히 root로 돌지 않고 시스템 영역을 지우지 않는다. macOS의 sudo 영역(`/Library/Caches`·시스템 로그)은 아직 넣지 않았다.
 - Linux(WSL)는 [design-wsl.md](design-wsl.md) 「정리 규칙」이 소유한다 — 기본 규칙은 OS별 파일, `os`가 비면 실행 OS.
 
 ## 실패로 보는 것 (anti-goals)
@@ -111,14 +112,15 @@ diskman clean --yes --only go-build-cache --format json        # 비대화형 �
   group: safe                        # safe | review
   paths:                             # 대상 경로. ~ 확장, glob(* ?) 지원. 매칭된 경로마다 항목 1개
     - ~/Library/Caches/go-build
-  action: contents                   # contents(폴더는 두고 안만 삭제) | remove(경로 자체 삭제) | command | files(이름·나이로 고른 파일만 삭제)
+  action: contents                   # contents(폴더는 두고 안만 삭제) | remove(경로 자체 삭제) | command | files(이름·나이로 고른 파일만 삭제) | manual(지우지 않고 사람 명령만 보임)
   reason: go build가 컴파일 결과를 재사용하려고 쌓는 캐시. 사용자 데이터 없음
   regen: 다음 go build 때 다시 채워짐(첫 빌드가 느려짐)
   # 선택 필드
   command: [go, clean, -cache]       # action: command일 때 실행할 명령 (셸 거치지 않음)
   requires: go                       # 이 실행 파일이 PATH에 없으면 규칙 비활성
   app: Google Chrome                 # 표시용 앱 이름. 사용 중 판정에는 쓰지 않는다(아래 「사용 중 판정」)
-  name_glob: ["*.log"]               # action: files일 때 필수. 파일 이름 패턴(* ?). 이때 older_than은 파일 자신의 mtime
+  manual_command: "sudo apt-get clean"  # action: manual일 때 필수. 사람이 직접 치는 명령(보이기만 하고 실행하지 않는다)
+  name_glob: ["*.log"]               # action: files일 때 필수(manual에서는 선택 — 매칭 파일만 잰다). 파일 이름 패턴(* ?). 이때 older_than은 파일 자신의 mtime
   older_than: 7d                     # 매칭 경로 아래 1단계 항목 중, 그 하위 전체의 가장 최근 mtime이 이보다 오래된 것만 대상
   age_depth: 2                       # older_than 판정(가장 최근 mtime·소켓)을 항목 아래 이 깊이까지만 본다. 0(기본)은 하위 전체
   keep_latest: 1                     # action: remove에서만. 매칭 경로 바로 아래 항목 중 자신의 mtime이 가장 최근인 N개를 뺀 나머지가 대상(옛 버전 정리). older_than과 함께 쓰면 둘 다 만족해야 한다
@@ -130,6 +132,8 @@ diskman clean --yes --only go-build-cache --format json        # 비대화형 �
   disabled: false
 ```
 
+- `group`은 `action: manual`에서는 쓰지 않는다(로더가 `manual`로 둔다). `manual`에는 `command`·`provider`·`older_than`·`age_depth`·`keep_latest`·`marker`를 쓸 수 없고,
+  `manual_command`는 manual이 아닌 규칙에 쓸 수 없다(검증 오류).
 - glob은 `*`·`?`만 지원한다. 중괄호(`{a,b}`)는 쓰지 않고 경로를 나눠 적는다.
 - `app`에 glob 캡처를 쓸 수 있다: `app: "{1}"` → 첫 번째 `*`에 매칭된 이름(예: `Notion`). 표시용이다.
 - `marker`는 범용 glob이 엉뚱한 폴더를 잡지 않게 하는 장치다. 기준은 **앱 루트**(첫 번째 `*`에 매칭된
@@ -328,6 +332,20 @@ stale:
   보여 줄 수는 있다.
 - AI 에이전트 모드(`--agent`)에서는 변하지 않는다: `clean`과 `clean --discover`는 조회만, 삭제는 사람이 새 터미널에서
   한다([design-agent.md](design-agent.md)). discover JSON 항목에 `kind`·`mtime`이 추가된다(필드 추가라 호환된다).
+
+## 사람 명령 항목 (`action: manual`)
+
+`sudo`가 있어야 지울 수 있는 시스템 영역(journald·apt 캐시·회전 로그·크래시 덤프)을, 지우지 않고 **크기와 사람이 칠 명령**만 목록에 보인다.
+
+- **선택도 삭제도 안 된다.** 항목 상태는 `manual`(`StatusManual`). 대화형 체크리스트에서 선택할 수 없고(` - `로 표시), `clean --yes --only <id>`는 결과를 `skipped` +
+  「사람 명령 항목은 실행하지 않는다」(`ManualSkipReason`)로 내고 아무것도 지우지 않는다. `Delete`가 `action: manual`·`StatusManual`을 맨 앞에서 거절하므로 다른 경로가 생겨도 실행되지 않는다.
+  `manual_command`는 어디서도 실행하지 않는다. 삭제 허용 루트 검사(`checkPath`)도 거치지 않는다 — 지우는 코드에 닿지 않기 때문이다.
+- **크기는 읽을 수 있는 만큼만 잰다.** 경로 전체(또는 `name_glob`에 맞는 파일만)를 링크·마운트 경계 없이 걷는다. 권한 거부가 섞이면 표시는 「최소 N」(`size_min`),
+  하나도 못 읽었으면 크기 없이 명령만 보인다(`size_unknown`, 「크기 모름」). 경로가 없거나 읽을 수 있는데 0이면 목록에 내지 않는다. `clean.exclude`에 걸린 경로는 뺀다.
+- **합계에 넣지 않는다.** diskman이 지우는 것이 아니므로 헤더는 `후보 N개 · 합계 …` 옆에 `사람 명령 M개`를 따로 센다. 겹침 제거(`dedupe`)에서도 경로를 차지하지도 빼앗기지도 않는다.
+- **화면.** 사람 화면은 목록 끝 「사람이 직접 칠 명령」 구역에 이름·경로·크기와 `↳ <명령>` 줄을 낸다. 체크리스트를 닫은 뒤에도 같은 구역을 다시 찍는다.
+- **`--agent`(JSON) 출력.** 모든 항목에 `kind`(`delete`|`manual`)를 싣는다. manual 항목은 `status: "manual"`, `command`, 필요하면 `size_min`·`size_unknown`이 붙는다.
+  하이브 같은 소비자는 `kind`로 「지울 수 있는 규칙」과 가른다. `human_command`(삭제 명령)에는 manual을 섞지 않는다.
 
 ## 제외 (`clean.exclude`)
 

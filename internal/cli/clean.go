@@ -250,10 +250,12 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 	}
 	if !ok || len(selected) == 0 {
 		fmt.Fprintln(out, "취소했습니다. 아무것도 지우지 않았습니다.")
+		output.WriteManualCommands(out, items)
 		output.WriteUnruled(out, unruled, env.Home)
 		return nil
 	}
 	_, err = deleteItems(out, selected, env, providers, showProgress, false)
+	output.WriteManualCommands(out, items)
 	output.WriteUnruled(out, unruled, env.Home)
 	st.noticeVHDX(out, false)
 	return err
@@ -336,7 +338,9 @@ func deleteItems(w io.Writer, items []cleanup.Item, env cleanup.Env, providers m
 	run := cleanup.Run{Time: time.Now()}
 	for _, it := range items {
 		var res cleanup.Result
-		if it.Status != cleanup.StatusReady {
+		if it.Status == cleanup.StatusManual {
+			res = cleanup.Result{ID: it.Rule.ID, Paths: it.Paths, Outcome: "skipped", Reason: cleanup.ManualSkipReason + " — 사람이 직접 실행: " + it.Command}
+		} else if it.Status != cleanup.StatusReady {
 			res = cleanup.Result{ID: it.Rule.ID, Paths: it.Paths, Outcome: "skipped", Reason: it.Note}
 		} else {
 			if !showProgress && !quiet {

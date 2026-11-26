@@ -227,3 +227,39 @@
   keep_latest: 1
   reason: 프로젝트 wrapper가 받은 Gradle 배포판 디렉토리. 가장 최근 하나만 남기지만, 오래 업데이트하지 않은 프로젝트가 옛 버전을 쓸 수 있어 review
   regen: 그 버전을 쓰는 프로젝트가 ./gradlew를 실행하면 다시 다운로드
+
+# ── manual: sudo가 필요한 시스템 영역. diskman은 지우지 않고 크기와 사람이 칠 명령만 보인다 ──
+# 선택·삭제 대상이 아니다(clean --yes도 건너뜀). 읽을 수 없는 항목이 섞이면 크기는 「최소」로 표시한다.
+
+- id: journald
+  name: systemd 저널 로그(sudo)
+  paths: [/var/log/journal]
+  action: manual
+  manual_command: "sudo journalctl --vacuum-size=200M"
+  reason: journald가 쌓는 시스템 로그. root 소유 영역이라 diskman이 지우지 않는다. 명령은 저널을 200M 이하로 줄인다
+  regen: 로그가 계속 쌓이며 줄인 만큼의 옛 기록은 되돌릴 수 없다
+
+- id: apt-cache
+  name: apt 패키지 캐시(sudo)
+  paths: [/var/cache/apt/archives]
+  action: manual
+  manual_command: "sudo apt-get clean"
+  reason: apt가 설치에 쓴 .deb 다운로드본. 설치된 패키지와 무관하고 root 소유라 diskman이 지우지 않는다
+  regen: 다음 apt install·upgrade 때 필요한 것만 다시 다운로드
+
+- id: rotated-logs
+  name: 회전된 로그(sudo)
+  paths: [/var/log]
+  action: manual
+  name_glob: ["*.gz", "*.[0-9]"]
+  manual_command: "sudo find /var/log -type f \\( -name '*.gz' -o -name '*.[0-9]' \\) -delete"
+  reason: logrotate가 묶어 둔 옛 로그(*.gz, *.1 …). 현재 로그는 건드리지 않는다. root 소유 영역이라 diskman이 지우지 않는다
+  regen: 되돌릴 수 없음(옛 로그 기록만 사라짐)
+
+- id: crash-dumps
+  name: 크래시 덤프(sudo)
+  paths: [/var/crash]
+  action: manual
+  manual_command: "sudo rm -f /var/crash/*"
+  reason: apport 등이 남긴 크래시 보고서. root 소유라 diskman이 지우지 않는다
+  regen: 되돌릴 수 없음(이미 난 크래시의 보고서만 사라짐)

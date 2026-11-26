@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -117,7 +118,11 @@ func decodeRules(data []byte) ([]Rule, error) {
 	if err := dec.Decode(&rules); err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
-	for _, r := range rules {
+	for i := range rules {
+		if rules[i].Action == ActionManual && rules[i].Group == "" {
+			rules[i].Group = GroupManual
+		}
+		r := rules[i]
 		if err := validateRule(r); err != nil {
 			return nil, fmt.Errorf("규칙 %q: %w", r.ID, err)
 		}
@@ -131,6 +136,12 @@ func validateRule(r Rule) error {
 	}
 	if r.Disabled {
 		return nil
+	}
+	if r.Action == ActionManual {
+		return validateManual(r)
+	}
+	if r.ManualCommand != "" {
+		return errors.New("manual_command는 action: manual에서만 씀")
 	}
 	if r.Group != GroupSafe && r.Group != GroupReview {
 		return fmt.Errorf("group은 safe|review: %q", r.Group)
@@ -163,7 +174,7 @@ func validateRule(r Rule) error {
 			return errors.New("action: command에는 command가 필요함")
 		}
 	default:
-		return fmt.Errorf("action은 contents|remove|command|files: %q", r.Action)
+		return fmt.Errorf("action은 contents|remove|command|files|manual: %q", r.Action)
 	}
 	if len(r.Paths) == 0 {
 		return errors.New("paths가 없음")
@@ -174,8 +185,34 @@ func validateRule(r Rule) error {
 	if r.KeepLatest < 0 || (r.KeepLatest > 0 && r.Action != ActionRemove) {
 		return errors.New("keep_latest는 action: remove에서 0 이상으로만 씀")
 	}
-	if r.Action != ActionFiles && len(r.NameGlob) > 0 {
+	if r.Action != ActionFiles && r.Action != ActionManual && len(r.NameGlob) > 0 {
 		return errors.New("name_glob은 action: files에서만 씀")
+	}
+	return nil
+}
+
+// validateManual checks an action: manual rule. It carries a command for the
+// person and nothing that could make diskman delete or run something.
+func validateManual(r Rule) error {
+	if r.Group != GroupManual {
+		return errors.New("action: manual에는 group을 쓰지 않음")
+	}
+	if r.Reason == "" {
+		return errors.New("reason이 없음")
+	}
+	if strings.TrimSpace(r.ManualCommand) == "" {
+		return errors.New("action: manual에는 manual_command가 필요함")
+	}
+	if len(r.Paths) == 0 {
+		return errors.New("paths가 없음")
+	}
+	if len(r.Command) > 0 || r.Provider != "" || r.OlderThan > 0 || r.AgeDepth > 0 || r.KeepLatest > 0 || len(r.Marker) > 0 {
+		return errors.New("action: manual에는 command·provider·older_than·age_depth·keep_latest·marker를 쓸 수 없음")
+	}
+	for _, g := range r.NameGlob {
+		if _, err := filepath.Match(g, ""); err != nil || g == "" {
+			return fmt.Errorf("name_glob %q가 올바르지 않음", g)
+		}
 	}
 	return nil
 }

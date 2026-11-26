@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-27
+
+- clean: 규칙 `action: manual`(+`manual_command`)로 sudo 시스템 영역을 지우지 않고 크기와 사람이 칠 명령만 보인다. Linux 기본 규칙 `journald`·`apt-cache`·`rotated-logs`·`crash-dumps` 추가. 선택·`--yes` 삭제 불가(`skipped`), `--agent` JSON에 `kind`·`command` 추가. 자세한 내용은 `changelog/20261127.md`.
+
 ## 2026-11-24
 
 - clean: 크기를 잰 뒤 경로 목록이 줄어드는 두 곳(사용 중 사본 제외 `dropBusyEntries`·`dropBusyFiles`, 겹침 제거 `dedupe`)이 남은 경로 전체를 시간 제한·`clone_shared` 없이 다시 걸어, 맥에서 `chrome-code-sign-clone`의 사용 중 사본이 하나라도 있으면 사본 3000여 개를 8분 넘게 걷던 퇴행을 고친다. 다시 재는 일은 `measure`와 같은 방식(`clone_shared` 존중·30초 상한·부분 결과)으로 하고, 못 쟀으면 이전 크기를 경로 비율로 추정해 `note`에 밝힌다. `DISKMAN_CLEAN_TRACE=1`이면 `phase dedupe`·`lsof`·`inuse` 시간도 찍는다.

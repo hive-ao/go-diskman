@@ -53,6 +53,7 @@ macOS와 WSL2(Linux). WSL에서는 VM 안 디스크·프로세스만 보이고, 
 2. 용량 큰 순으로 무엇이 왜 지워도 되는지(`reason`) 보여 준다. `needs_manual_review: true`는 사람이 판단할 항목이다.
 3. `data.human_command`(safe 항목 전체)를 그대로 사용자에게 주고 **새 터미널에서 실행하라고** 한다. 일부만 원하면 `--only <ID,…>`로 줄인 명령을 만들어 준다.
 4. 스스로 실행하지 않는다. 지우기는 영구 삭제다.
+   `kind: "manual"` 항목(Linux sudo 영역: journald·apt 캐시 등)은 diskman이 지우지 않는다. `command`를 사용자에게 그대로 건네 직접 치게 하고 `human_command`와 섞지 않는다. `size_min`은 크기가 최소치, `size_unknown`은 읽지 못했다는 뜻이다.
 5. `clean` 목록의 `data.unruled`와 `--discover`의 `log`·`temp`·`dir` 후보는 **지울 후보가 아니라 단서**다. 무엇인지 모르는 파일이므로 지우라고 권하지 말고, 사용자에게 크기·위치·`mtime`을 보여 주고 판단을 맡긴다.
 
 ## 메모리를 정리할 때

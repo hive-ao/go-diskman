@@ -39,7 +39,7 @@ func checkDefaultRules(t *testing.T, data []byte) {
 			t.Errorf("rule id %q is empty or duplicated", r.ID)
 		}
 		seen[r.ID] = true
-		if r.Group != GroupSafe && r.Group != GroupReview {
+		if r.Group != GroupSafe && r.Group != GroupReview && !(r.Action == ActionManual && (r.Group == "" || r.Group == GroupManual)) {
 			t.Errorf("%s: group %q", r.ID, r.Group)
 		}
 		if r.Name == "" || r.Reason == "" || r.Regen == "" {
@@ -57,6 +57,10 @@ func checkDefaultRules(t *testing.T, data []byte) {
 		case r.Action == ActionFiles:
 			if len(r.Paths) == 0 || len(r.NameGlob) == 0 || r.OlderThan <= 0 {
 				t.Errorf("%s: files rules need paths, name_glob and older_than", r.ID)
+			}
+		case r.Action == ActionManual:
+			if len(r.Paths) == 0 || r.ManualCommand == "" || !strings.HasPrefix(r.ManualCommand, "sudo ") {
+				t.Errorf("%s: manual rules need paths and a sudo manual_command", r.ID)
 			}
 		case r.Action == ActionContents || r.Action == ActionRemove:
 			if len(r.Paths) == 0 {

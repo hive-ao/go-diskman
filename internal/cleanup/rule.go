@@ -25,6 +25,9 @@ const (
 	GroupSafe Group = "safe"
 	// GroupReview targets are probably deletable but need a human decision.
 	GroupReview Group = "review"
+	// GroupManual marks rules with action: manual. The loader assigns it; a
+	// rule file does not write it.
+	GroupManual Group = "manual"
 )
 
 // Action says how a rule's targets are deleted.
@@ -41,6 +44,11 @@ const (
 	// Rule.NameGlob and whose own mtime is older than Rule.OlderThan.
 	// Directories are never deleted.
 	ActionFiles Action = "files"
+	// ActionManual never deletes. It measures Paths (only the files matching
+	// NameGlob when set) and hands the person Rule.ManualCommand to run
+	// themselves, for areas that need sudo. diskman neither runs the command
+	// nor offers the item for selection.
+	ActionManual Action = "manual"
 )
 
 // Rule is one entry of the rule catalog. YAML keys match docs/design-clean.md.
@@ -77,9 +85,13 @@ type Rule struct {
 	// cache) next to the whole-cache rule. Such an item never absorbs or is
 	// absorbed by the enclosing item; Item.Overlaps marks it so totals skip it.
 	KeepNested bool `yaml:"keep_nested"`
-	// NameGlob lists file-name patterns (* ? [...]) for action: files.
+	// NameGlob lists file-name patterns (* ? [...]) for action: files and
+	// action: manual (which then measures only the matching files below Paths).
 	NameGlob []string `yaml:"name_glob"`
-	Marker   []string `yaml:"marker"`
+	// ManualCommand is the shell command a person runs themselves, for
+	// action: manual. It is shown, never executed.
+	ManualCommand string   `yaml:"manual_command"`
+	Marker        []string `yaml:"marker"`
 	// Estimate is "max" when a command may reclaim less than the measured size.
 	Estimate string `yaml:"estimate"`
 	Provider string `yaml:"provider"`
