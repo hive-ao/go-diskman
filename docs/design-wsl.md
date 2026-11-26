@@ -44,10 +44,18 @@ WSL2 디스크는 Windows에서 `ext4.vhdx` 파일 하나다. 안에서 지워�
 | playwright-browsers | `~/.cache/ms-playwright`·`~/.cache/ms-playwright-mcp` | 경로만 다름 |
 | puppeteer-browsers | `~/.cache/puppeteer` | 같음 |
 | tmp-old | `/tmp` | 경로만 다름 |
+| pip-cache (safe) | `~/.cache/pip`, `pip cache purge`, `requires: pip` | WSL용 추가 |
+| yarn-cache (safe) | `~/.cache/yarn`, `yarn cache clean`, `requires: yarn` | WSL용 추가 |
+| vscode-server-old (safe) | `~/.vscode-server/bin` 아래 옛 커밋, `keep_latest: 1` — 접속할 때마다 커밋별로 쌓이는 서버 | WSL용 추가 |
+| vscode-server-logs (safe) | `~/.vscode-server/data/logs`, `older_than: 7d` | WSL용 추가 |
+| maven-repo (review) | `~/.m2/repository`, contents — 로컬 install 산출물이 섞일 수 있어 review | WSL용 추가 |
+| cargo-registry (review) | `~/.cargo/registry`, contents | WSL용 추가 |
+| gradle-wrapper-old (review) | `~/.gradle/wrapper/dists`, `keep_latest: 1` — 오래 안 올린 프로젝트가 옛 버전을 쓸 수 있어 review | WSL용 추가 |
 
   group·action·older_than·reason·regen은 macOS 규칙 것을 그대로 옮기고, 경로가 다른 것은 reason에 Linux 경로 근거(도구의 XDG 기본값)를 적는다.
 - 넣지 않는 것: chrome·edge·jetbrains(캐시·로그·옛 버전)·electron(두 규칙)·vscode-vsix·google-drive-logs·user-logs·jdtls — 이 앱들은 WSL에선 Windows 쪽에 있다.
-  WSL에만 있는 후보(`~/.vscode-server` 옛 버전 등)는 사람 WSL에서 실제 모양을 본 뒤 따로 더한다.
+  tmp-old는 review로 둔다 — WSL의 /tmp에는 다른 도구의 스크래치 상태 폴더도 있다. thumbnails·snap 옛 리비전·프로젝트별 node_modules/build/target은 넣지 않는다(GUI 썸네일 거의 없음, 경로를 사람이 고르는 일).
+  sudo 영역(apt 캐시·journald)은 비목표(`design-clean.md`).
 - 안전장치: 허용 루트는 `$HOME`과 `Env.TmpDir`(Linux `/tmp`) — 이미 `DefaultEnv`가 `/private/tmp`가 없으면 `/tmp`를 쓴다. 금지 경로의 `~/Library…`는 Linux에서 무의미하지만 그대로 둔다.
 - 쓰는 중 표시: Linux는 `lsof` 대신 `/proc/<pid>/fd`의 링크를 읽는다(내 uid 프로세스만). WSL 배포판에 `lsof`가 없는 경우가 흔하고, `/proc`는 늘 있다.
   읽기 실패는 지금 `lsof` 실패와 같게 다룬다(사용 중 쪽).
@@ -75,3 +83,8 @@ WSL2 디스크는 Windows에서 `ext4.vhdx` 파일 하나다. 안에서 지워�
 - 판별·안내·빌드: `internal/platform`(osrelease로 WSL·WSL2·배포판), vhdx 안내는 `internal/cli/state.go`, `build.sh`가 linux amd64·arm64. `--format json`은 stdout을 JSON으로 두려고 안내를 stderr로 낸다. 커밋 fc0a372.
 - 메모리: `internal/memusage/proc.go`(태그 없는 파서)·`system_linux.go`. 이름은 cmdline argv0 우선·없으면 comm, CPU 시간은 CLK_TCK=100 고정, 압축기 0이면 그 칸을 감춘다. WSL 안내는 `wslMemNotice`. 커밋 b621c99.
 - 검증: 맥 `go test ./...`, `GOOS=linux go build/vet`, 사람이 WSL2에서 clean·트리 스캔·mem 확인(2026-11-08).
+
+### 추가 규칙(2026-11-27)
+
+- `linux.yaml`에 위 표의 7개 규칙을 더했다. `keep_latest`(규칙 필드, `design-clean.md`)로 VS Code Server·Gradle wrapper 옛 버전을 지운다.
+- 실측(WSL 실행기): `~/.vscode-server/bin`·`~/.gradle/wrapper/dists`는 항목 하나뿐이라 후보 0이 정상이고, pip·yarn·maven·cargo 경로는 없다.

@@ -312,3 +312,67 @@ func TestCollectKeepNestedKeepsPartialRuleNextToWhole(t *testing.T) {
 		t.Errorf("all-cache missing: %+v", items)
 	}
 }
+
+func TestCollectKeepLatestDropsNewestOnly(t *testing.T) {
+	env := testEnv(t)
+	dir := filepath.Join(env.Home, ".vscode-server", "bin")
+	now := time.Now()
+	for name, age := range map[string]time.Duration{"c1": 30 * 24 * time.Hour, "c2": 10 * 24 * time.Hour, "c3": time.Hour} {
+		mkfile(t, filepath.Join(dir, name, "f"), 4096)
+		touchTree(t, filepath.Join(dir, name), now.Add(-age))
+	}
+	r := Rule{ID: "old", Group: GroupSafe, Action: ActionRemove, KeepLatest: 1, Reason: "x",
+		Paths: []string{"~/.vscode-server/bin"}}
+
+	items, _ := Collect([]Rule{r}, env, nil)
+	if len(items) != 1 || len(items[0].Paths) != 2 {
+		t.Fatalf("items = %+v, want c1 and c2", items)
+	}
+	if itemByPath(items, filepath.Join(dir, "c3")) != nil {
+		t.Error("newest entry c3 must not be a candidate")
+	}
+
+	res := Delete(items[0], env, nil)
+	if res.Outcome != "ok" || exists(filepath.Join(dir, "c1")) || exists(filepath.Join(dir, "c2")) || !exists(filepath.Join(dir, "c3")) {
+		t.Errorf("delete result %+v: want c1,c2 gone and c3 kept", res)
+	}
+}
+
+func TestCollectKeepLatestSingleEntryHasNoCandidate(t *testing.T) {
+	env := testEnv(t)
+	mkfile(t, filepath.Join(env.Home, ".gradle", "wrapper", "dists", "gradle-8.11.1", "f"), 4096)
+	r := Rule{ID: "gw", Group: GroupReview, Action: ActionRemove, KeepLatest: 1, Reason: "x",
+		Paths: []string{"~/.gradle/wrapper/dists"}}
+	if items, _ := Collect([]Rule{r}, env, nil); len(items) != 0 {
+		t.Fatalf("items = %+v, want none", items)
+	}
+}
+
+func TestDeleteKeepLatestRechecksNewest(t *testing.T) {
+	env := testEnv(t)
+	dir := filepath.Join(env.Home, ".vscode-server", "bin")
+	mkfile(t, filepath.Join(dir, "c1", "f"), 4096)
+	mkfile(t, filepath.Join(dir, "c2", "f"), 4096)
+	touchTree(t, filepath.Join(dir, "c1"), time.Now().Add(-48*time.Hour))
+	touchTree(t, filepath.Join(dir, "c2"), time.Now().Add(-24*time.Hour))
+	r := Rule{ID: "old", Group: GroupSafe, Action: ActionRemove, KeepLatest: 1, Reason: "x",
+		Paths: []string{"~/.vscode-server/bin"}}
+	items, _ := Collect([]Rule{r}, env, nil)
+	if len(items) != 1 || len(items[0].Paths) != 1 {
+		t.Fatalf("items = %+v", items)
+	}
+	// c1 becomes the newest after listing (a client reconnected).
+	touchTree(t, filepath.Join(dir, "c1"), time.Now())
+	if res := Delete(items[0], env, nil); res.Outcome == "ok" || !exists(filepath.Join(dir, "c1")) {
+		t.Errorf("res = %+v, c1 must survive", res)
+	}
+}
+
+func TestValidateKeepLatest(t *testing.T) {
+	if _, err := decodeRules([]byte("- {id: a, group: safe, reason: r, paths: [/x], action: contents, keep_latest: 1}")); err == nil {
+		t.Error("keep_latest with contents must be rejected")
+	}
+	if _, err := decodeRules([]byte("- {id: a, group: safe, reason: r, paths: [/x], action: remove, keep_latest: -1}")); err == nil {
+		t.Error("negative keep_latest must be rejected")
+	}
+}

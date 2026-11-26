@@ -227,7 +227,7 @@ func collectRule(r *Rule, env Env, providers map[string]Provider) ruleResult {
 				}
 				continue
 			}
-			if r.OlderThan > 0 {
+			if r.perEntry() {
 				if it, ok := collectOlder(r, m.path, app, env, &res.skipped); ok {
 					res.items = append(res.items, it)
 				}
@@ -252,9 +252,13 @@ func collectOlder(r *Rule, dir, app string, env Env, skipped *[]string) (Item, b
 		return Item{}, false
 	}
 	cutoff := time.Now().Add(-time.Duration(r.OlderThan))
+	newest := newestEntries(dir, entries, r.KeepLatest)
 	it := Item{Rule: r, App: app, Status: StatusReady}
 	for _, e := range entries {
 		p := filepath.Join(dir, e.Name())
+		if newest[p] {
+			continue // keep_latest: the current version stays
+		}
 		if !ownedByMe(p) || env.Exclude.Match(p) {
 			continue // shared dirs like /private/tmp hold other users' entries
 		}
@@ -262,12 +266,42 @@ func collectOlder(r *Rule, dir, app string, env Env, skipped *[]string) (Item, b
 			*skipped = append(*skipped, fmt.Sprintf("%s: %s (%v)", r.ID, p, err))
 			continue
 		}
-		if !stale(r, p, cutoff) {
+		if r.OlderThan > 0 && !stale(r, p, cutoff) {
 			continue
 		}
 		it.Paths = append(it.Paths, p)
 	}
 	return it, len(it.Paths) > 0
+}
+
+// newestEntries returns the paths of the n direct entries of dir with the
+// newest own mtime (ties broken by name, later name wins). n <= 0 returns nil.
+func newestEntries(dir string, entries []fs.DirEntry, n int) map[string]bool {
+	if n <= 0 {
+		return nil
+	}
+	type ent struct {
+		p string
+		t time.Time
+	}
+	var all []ent
+	for _, e := range entries {
+		p := filepath.Join(dir, e.Name())
+		if info, err := os.Lstat(p); err == nil {
+			all = append(all, ent{p, info.ModTime()})
+		}
+	}
+	sort.Slice(all, func(a, b int) bool {
+		if !all[a].t.Equal(all[b].t) {
+			return all[a].t.After(all[b].t)
+		}
+		return all[a].p > all[b].p
+	})
+	out := map[string]bool{}
+	for i := 0; i < n && i < len(all); i++ {
+		out[all[i].p] = true
+	}
+	return out
 }
 
 // measure fills Size for path items that do not have one yet. Each path of an
@@ -892,7 +926,7 @@ func mergeByApp(items []Item) []Item {
 	index := map[key]int{}
 	out := items[:0]
 	for _, it := range items {
-		if it.App == "" || it.Rule.Provider != "" || it.Rule.OlderThan > 0 || it.Rule.Action == ActionFiles {
+		if it.App == "" || it.Rule.Provider != "" || it.Rule.perEntry() || it.Rule.Action == ActionFiles {
 			out = append(out, it)
 			continue
 		}

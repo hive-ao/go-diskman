@@ -72,6 +72,11 @@ func Delete(item Item, env Env, providers map[string]Provider) Result {
 			problems = append(problems, fmt.Sprintf("%s: 목록을 만든 뒤 변경됨", p))
 			continue
 		}
+		// keep_latest: the newest entries may have changed since the listing.
+		if r.KeepLatest > 0 && isNewestEntry(p, r.KeepLatest) {
+			problems = append(problems, fmt.Sprintf("%s: 지금은 최신 %d개에 해당해 남김", p, r.KeepLatest))
+			continue
+		}
 		paths = append(paths, p)
 	}
 	if len(paths) == 0 {
@@ -99,7 +104,7 @@ func Delete(item Item, env Env, providers map[string]Provider) Result {
 			switch {
 			case r.Action == ActionFiles:
 				err = removeFile(p, env)
-			case r.Action == ActionContents && r.OlderThan == 0:
+			case r.Action == ActionContents && !r.perEntry():
 				err = removeContents(p, env)
 			default:
 				_, err = removeTree(p, deviceOf(p), env)
@@ -116,6 +121,17 @@ func Delete(item Item, env Env, providers map[string]Provider) Result {
 		res.Outcome, res.Reason = "error", strings.Join(problems, "; ")
 	}
 	return res
+}
+
+// isNewestEntry reports whether p is among the n newest direct entries of its
+// parent directory; an unreadable parent counts as newest (keep it).
+func isNewestEntry(p string, n int) bool {
+	dir := filepath.Dir(p)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return true
+	}
+	return newestEntries(dir, entries, n)[p]
 }
 
 func deviceOf(p string) uint64 {

@@ -41,7 +41,7 @@ func MarkInUse(items []Item, openFiles []string, lsofErr error) {
 			dropBusyFiles(it, openFiles)
 			continue
 		}
-		if it.Rule.OlderThan > 0 {
+		if it.Rule.perEntry() {
 			dropBusyEntries(it, openFiles)
 			continue
 		}

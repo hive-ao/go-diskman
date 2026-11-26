@@ -61,6 +61,13 @@ type Rule struct {
 	// the whole subtree. Use it for entries that hold huge trees whose
 	// directories change whenever anything inside does (app bundle copies).
 	AgeDepth int `yaml:"age_depth"`
+	// KeepLatest, with action: remove, keeps the N direct entries of each
+	// path whose own mtime is newest and makes the rest candidates ("keep the
+	// current version, drop the old ones"). Zero disables it. It combines with
+	// older_than (an entry must also be stale). The newest entries are
+	// recomputed right before deletion, and in-use entries are dropped like
+	// older_than entries.
+	KeepLatest int `yaml:"keep_latest"`
 	// CloneShared marks entries that are APFS clones of one another: they
 	// share blocks, so summing their sizes overstates what deleting frees by
 	// orders of magnitude. The displayed size is that of one entry.
@@ -82,6 +89,10 @@ type Rule struct {
 	// Source is "builtin" or "user"; set by the loader.
 	Source string `yaml:"-"`
 }
+
+// perEntry reports whether the rule judges each direct entry of its paths
+// on its own (older_than or keep_latest) instead of the path as a whole.
+func (r *Rule) perEntry() bool { return r.OlderThan > 0 || r.KeepLatest > 0 }
 
 // Duration is a time.Duration that also accepts a day suffix ("7d") in YAML.
 type Duration time.Duration

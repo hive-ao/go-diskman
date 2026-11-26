@@ -120,6 +120,44 @@
   reason: 이미 휴지통으로 보낸 파일 (Linux 기본 경로 FreeDesktop 휴지통 $XDG_DATA_HOME/Trash)
   regen: 되돌릴 수 없음(휴지통 비우기와 같음)
 
+- id: pip-cache
+  name: pip 다운로드 캐시
+  group: safe
+  paths: [~/.cache/pip]
+  action: command
+  command: [pip, cache, purge]
+  requires: pip
+  reason: pip이 받은 wheel·http 응답 캐시. 설치된 패키지·가상환경과 무관 (Linux 기본 경로 $XDG_CACHE_HOME/pip)
+  regen: 다음 pip install 때 다시 다운로드
+
+- id: yarn-cache
+  name: Yarn 다운로드 캐시
+  group: safe
+  paths: [~/.cache/yarn]
+  action: command
+  command: [yarn, cache, clean]
+  requires: yarn
+  reason: yarn(classic)이 받은 패키지 캐시. 설치된 node_modules와 무관 (Linux 기본 경로 $XDG_CACHE_HOME/yarn)
+  regen: 다음 yarn install 때 다시 다운로드
+
+- id: vscode-server-old
+  name: VS Code Server 옛 버전
+  group: safe
+  paths: [~/.vscode-server/bin]
+  action: remove
+  keep_latest: 1
+  reason: VS Code Remote가 접속할 때마다 클라이언트 커밋별로 받아 두는 서버 디렉토리. 가장 최근 하나(지금 쓰는 버전)만 남기고 옛 커밋을 지운다. 열려 있는 파일이 있는 버전은 제외
+  regen: 옛 버전 클라이언트가 접속하면 해당 서버를 다시 받음
+
+- id: vscode-server-logs
+  name: VS Code Server 로그(7일 이상)
+  group: safe
+  paths: [~/.vscode-server/data/logs]
+  action: remove
+  older_than: 7d
+  reason: 접속 세션별 로그 디렉토리(날짜 이름). 7일 넘게 아무것도 바뀌지 않은 것만
+  regen: 다음 접속 때 새 로그를 만든다
+
 # ── review: 지워도 될 가능성이 높지만 사람이 판단해야 한다 ──
 
 - id: go-mod-cache
@@ -164,3 +202,28 @@
   older_than: 7d
   reason: 내 소유이고 7일 넘게 아무것도 바뀌지 않은 임시 항목
   regen: 되돌릴 수 없음. 다른 프로그램이 나중에 다시 찾을 수 있음
+
+- id: maven-repo
+  name: Maven 로컬 저장소
+  group: review
+  paths: [~/.m2/repository]
+  action: contents
+  reason: 받은 의존성 jar·pom. 사내 저장소 접근이 막히면 다시 받기 어렵고, mvn install로 로컬에만 둔 산출물도 여기 있다
+  regen: 다음 mvn 빌드 때 다시 다운로드(로컬 install 산출물은 다시 빌드해야 함)
+
+- id: cargo-registry
+  name: Cargo 레지스트리 캐시
+  group: review
+  paths: [~/.cargo/registry]
+  action: contents
+  reason: cargo가 받은 crate 압축본·소스·인덱스. 프로젝트의 target과 무관
+  regen: 다음 cargo build 때 필요한 crate를 다시 다운로드
+
+- id: gradle-wrapper-old
+  name: Gradle wrapper 옛 배포판
+  group: review
+  paths: [~/.gradle/wrapper/dists]
+  action: remove
+  keep_latest: 1
+  reason: 프로젝트 wrapper가 받은 Gradle 배포판 디렉토리. 가장 최근 하나만 남기지만, 오래 업데이트하지 않은 프로젝트가 옛 버전을 쓸 수 있어 review
+  regen: 그 버전을 쓰는 프로젝트가 ./gradlew를 실행하면 다시 다운로드

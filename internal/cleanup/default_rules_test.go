@@ -137,3 +137,24 @@ func TestGoBuildCacheStaleRule(t *testing.T) {
 		})
 	}
 }
+
+func TestLinuxRulesHaveWSLDevCaches(t *testing.T) {
+	var rules []Rule
+	if err := yaml.Unmarshal(linuxRules, &rules); err != nil {
+		t.Fatal(err)
+	}
+	groups := map[string]Group{}
+	for _, r := range rules {
+		groups[r.ID] = r.Group
+	}
+	want := map[string]Group{
+		"pip-cache": GroupSafe, "yarn-cache": GroupSafe, "vscode-server-old": GroupSafe,
+		"vscode-server-logs": GroupSafe, "maven-repo": GroupReview, "cargo-registry": GroupReview,
+		"gradle-wrapper-old": GroupReview, "tmp-old": GroupReview,
+	}
+	for id, g := range want {
+		if groups[id] != g {
+			t.Errorf("%s group = %q, want %q", id, groups[id], g)
+		}
+	}
+}

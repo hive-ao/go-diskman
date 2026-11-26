@@ -121,6 +121,7 @@ diskman clean --yes --only go-build-cache --format json        # 비대화형 �
   name_glob: ["*.log"]               # action: files일 때 필수. 파일 이름 패턴(* ?). 이때 older_than은 파일 자신의 mtime
   older_than: 7d                     # 매칭 경로 아래 1단계 항목 중, 그 하위 전체의 가장 최근 mtime이 이보다 오래된 것만 대상
   age_depth: 2                       # older_than 판정(가장 최근 mtime·소켓)을 항목 아래 이 깊이까지만 본다. 0(기본)은 하위 전체
+  keep_latest: 1                     # action: remove에서만. 매칭 경로 바로 아래 항목 중 자신의 mtime이 가장 최근인 N개를 뺀 나머지가 대상(옛 버전 정리). older_than과 함께 쓰면 둘 다 만족해야 한다
   clone_shared: true                 # 항목들이 APFS 복제라 블록을 공유할 때. 크기를 합산하지 않고 첫 항목 1개 크기만 표시(note에 밝힘)
   keep_nested: true                  # 다른 항목의 경로 안에 있어도 목록에 남긴다(통째 규칙 옆의 「일부만」 선택지). 합계는 겹치는 항목을 빼고 센다
   marker: [Code Cache]               # 앱 루트(첫 번째 * 에 매칭된 디렉토리) 바로 아래에 이 이름이 하나라도 있어야 매칭으로 인정
@@ -140,6 +141,9 @@ diskman clean --yes --only go-build-cache --format json        # 비대화형 �
   쓰기를 반영하지 않으므로 쓰지 않는다. 판정은 기준보다 새로운 항목을 만나는 즉시 멈추고(`diskusage.NewerThan`),
   오래된 항목만 크기를 잰다 — 쓰는 중인 큰 디렉토리를 끝까지 훑지 않는다.
   예: `/private/tmp/claude-501` 안에 지금 세션이 쓰는 파일이 있으면 `claude-501` 전체가 후보에서 빠진다.
+- `keep_latest: N`은 「현재 버전 N개만 남기고 옛 것을 지운다」다. 항목 자신의 mtime(`Lstat`) 순으로 최신 N개(동률은 이름이 뒤인 쪽)를 후보에서 빼고,
+  나머지는 `older_than`과 같이 1단계 항목별로 묶어 보인다. 후보가 없으면(항목이 N개 이하) 목록에 안 나온다. 열린 파일이 있는 항목은 사용 중 판정이 빼고,
+  삭제 직전에 최신 N개를 다시 계산해 지금 최신에 든 항목은 지우지 않는다(`isNewestEntry`).
 - `age_depth: N`이면 위 판정(가장 최근 mtime·unix 소켓)을 항목과 그 아래 N단계까지만 본다(`diskusage.ActiveShallow`).
   안쪽에서 무엇이 바뀌면 상위 디렉토리 mtime도 바뀌는 거대한 트리(앱 번들 사본 등)에 쓴다 — 하위 전체를 걸으면
   규칙별 시간 상한에 걸려 후보를 하나도 못 낸다. 삭제 직전 재확인도 같은 깊이로 한다. 크기 계산은 여전히 하위 전체다.
