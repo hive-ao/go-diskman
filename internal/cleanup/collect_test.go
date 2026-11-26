@@ -341,6 +341,8 @@ func TestCollectKeepLatestDropsNewestOnly(t *testing.T) {
 func TestCollectKeepLatestSingleEntryHasNoCandidate(t *testing.T) {
 	env := testEnv(t)
 	mkfile(t, filepath.Join(env.Home, ".gradle", "wrapper", "dists", "gradle-8.11.1", "f"), 4096)
+	// A stray file newer than the only version must not take its place.
+	mkfile(t, filepath.Join(env.Home, ".gradle", "wrapper", "dists", "CACHEDIR.TAG"), 100)
 	r := Rule{ID: "gw", Group: GroupReview, Action: ActionRemove, KeepLatest: 1, Reason: "x",
 		Paths: []string{"~/.gradle/wrapper/dists"}}
 	if items, _ := Collect([]Rule{r}, env, nil); len(items) != 0 {

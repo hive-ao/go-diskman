@@ -256,6 +256,9 @@ func collectOlder(r *Rule, dir, app string, env Env, skipped *[]string) (Item, b
 	it := Item{Rule: r, App: app, Status: StatusReady}
 	for _, e := range entries {
 		p := filepath.Join(dir, e.Name())
+		if r.KeepLatest > 0 && !e.IsDir() {
+			continue // keep_latest counts versions (directories); stray files are neither kept nor listed
+		}
 		if newest[p] {
 			continue // keep_latest: the current version stays
 		}
@@ -274,7 +277,7 @@ func collectOlder(r *Rule, dir, app string, env Env, skipped *[]string) (Item, b
 	return it, len(it.Paths) > 0
 }
 
-// newestEntries returns the paths of the n direct entries of dir with the
+// newestEntries returns the paths of the n direct subdirectories of dir with the
 // newest own mtime (ties broken by name, later name wins). n <= 0 returns nil.
 func newestEntries(dir string, entries []fs.DirEntry, n int) map[string]bool {
 	if n <= 0 {
@@ -286,6 +289,9 @@ func newestEntries(dir string, entries []fs.DirEntry, n int) map[string]bool {
 	}
 	var all []ent
 	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
 		p := filepath.Join(dir, e.Name())
 		if info, err := os.Lstat(p); err == nil {
 			all = append(all, ent{p, info.ModTime()})
