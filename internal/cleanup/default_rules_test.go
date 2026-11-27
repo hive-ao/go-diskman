@@ -162,3 +162,37 @@ func TestLinuxRulesHaveWSLDevCaches(t *testing.T) {
 		}
 	}
 }
+
+// 부분 정리 규칙(action: files)이 같은 경로(또는 그 아래)를 통째로 다루는 다른 규칙과 겹치면
+// keep_nested가 켜져 있어야 한다(older_than이 있는 통째 규칙은 오래됐을 때만 후보라 제외). 없으면 dedupe가 파일을 전부 통째 규칙 몫으로 돌려 항목째 목록에서 빠진다.
+func TestFilesRulesOverlappingWholeRulesKeepNested(t *testing.T) {
+	for goos, data := range map[string][]byte{"darwin": darwinRules, "linux": linuxRules} {
+		t.Run(goos, func(t *testing.T) {
+			var rules []Rule
+			if err := yaml.Unmarshal(data, &rules); err != nil {
+				t.Fatal(err)
+			}
+			covers := func(root, p string) bool {
+				root, p = filepath.Clean(root), filepath.Clean(p)
+				return p == root || strings.HasPrefix(p, root+string(filepath.Separator))
+			}
+			for _, f := range rules {
+				if f.Action != ActionFiles || f.KeepNested {
+					continue
+				}
+				for _, w := range rules {
+					if w.ID == f.ID || w.Action == ActionFiles || w.Action == ActionManual || w.Action == "" || w.OlderThan > 0 {
+						continue
+					}
+					for _, wp := range w.Paths {
+						for _, fp := range f.Paths {
+							if covers(wp, fp) {
+								t.Errorf("%s (files) overlaps %s at %s — keep_nested: true is required", f.ID, w.ID, fp)
+							}
+						}
+					}
+				}
+			}
+		})
+	}
+}
