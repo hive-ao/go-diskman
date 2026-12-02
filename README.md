@@ -13,7 +13,7 @@
   여러 경로를 주면 같은 파일을 한 번만 센 `합계` 줄이 붙는다.
 - 권한 때문에 못 읽은 항목 수를 경로마다 보이고, 마운트 루트를 스캔하면 볼륨 사용량과 스캔 합계의 차이를 `숨은 공간`으로
   원인(권한 거부·로컬 스냅샷·비우기 가능 공간)과 함께 보인다([docs/design.md](docs/design.md) 「권한 거부와 숨은 공간」).
-  macOS 📊 줄의 「사용」은 APFS 컨테이너 전체 값이다.
+  macOS 📊 줄은 APFS 볼륨 자체 사용량(「이 볼륨」)과 컨테이너 전체 사용량을 함께 보인다(JSON `volumes[].volumeUsed`).
 - `--format json`으로 다른 프로그램이 소비할 수 있는 출력도 지원한다(노드 `shared`, 경로 `permissionDenied`·`volumeUsed`·`hidden`·`hiddenCauses`, 결과 `total`).
 - `diskman clean`: 지워도 되는 캐시·앱 데이터를 "지워도 되는 것 / 확인이 필요한 것"으로 나눠 보여 주고,
   체크리스트에서 고른 것만 지운다.

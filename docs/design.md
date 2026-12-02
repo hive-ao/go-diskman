@@ -103,11 +103,15 @@ $ stat -f "%N dev=%d" / /System /System/Volumes/Data /System/Volumes/VM
 ## 볼륨 요약 (df)
 
 `internal/diskusage/volume.go`의 `Volume()`은 `golang.org/x/sys/unix.Statfs`로 `df`와
-동일한 total/used/avail을 구한다. 여러 경로가 같은 마운트에 속하면 볼륨 요약을 중복
-출력하지 않도록 `Total` 값 기준으로 중복 제거한다 — macOS의 `Statfs_t`에는 마운트 지점
-필드(`Mntonname`)가 있지만 Linux에는 없어 이식성 있게 쓸 수 없다. 완벽한 방법은 아니지만
-(총 용량이 우연히 같은 서로 다른 볼륨은 하나로 합쳐진다), 로컬 개발 환경에서는 실용적으로
-충분하다.
+동일한 total/used/avail을 구한다. **APFS에서 used는 컨테이너 전체 값**이라(같은 컨테이너의 볼륨이 모두 같은 값),
+macOS는 볼륨 자체 사용량 `volumeUsed`(`getattrlist(ATTR_VOL_SPACEUSED)`, `diskutil apfs list`의 「Capacity Consumed」)를 함께 읽는다
+(사람 결정 V1 — 둘 다 보인다). 사람 화면은 `총 X · 이 볼륨 A · 컨테이너 전체 사용 Y (N%) · 가용 Z`, 두 값이 같거나 Linux면
+`총 · 사용 · 가용` 그대로. JSON `used`의 뜻은 바꾸지 않았다. ⚠️ 공간 부족은 컨테이너 기준(가용을 함께 쓰므로).
+
+- `volumeUsed`는 그 볼륨만의 값이다 — 숨은 공간의 볼륨 사용량(`/`는 System+Data 합)과 달리 합치지 않는다.
+- 여러 경로가 같은 볼륨이면 📊를 한 번만 낸다. 키는 **마운트 지점**이다 — macOS는 `Statfs_t.Mntonname`, Linux는 경로에서 위로
+  올라가며 마운트 루트(`st_dev`가 부모와 다름 또는 `/`)를 찾는다. 예전 키 `Total`은 APFS 같은 컨테이너의 다른 볼륨을 하나로 합쳤다.
+  출력 순서는 경로를 준 순서.
 
 ## 병렬 스캔
 
@@ -196,7 +200,6 @@ pnpm store·Time Machine·`cp -l`처럼 같은 inode를 여러 경로가 가리�
 
 - 심볼릭 링크는 크기 계산에서 제외한다(따라가지 않음) — 순환 참조와 이중 계산을 피하기
   위해서다. 링크가 큰 파일을 가리켜도 이 도구의 트리에는 반영되지 않는다.
-- 볼륨 중복 제거가 `Total` 값 동일성에 의존한다 (위 "볼륨 요약" 절 참고).
 - TUI(대화형 화면)는 없다. 매 실행마다 전체를 다시 스캔해 정적으로 출력한다.
 - **APFS 복제(clone) 파일은 파일마다 센다**(지금 코드 — 위 「APFS 복제」 절은 `#ae4993d8`로 구현 예정) — 블록을 함께 쓰는 복제본도 각자 `Blocks*512`를 내므로 합계가 실제보다 크다.
   `/System/Volumes/Data`는 앱 코드 서명 복제본(`/private/var/folders/…/X`) 때문에 스캔 합계 1.5TB > 볼륨 사용량 340GB였다(2026-12-02).
