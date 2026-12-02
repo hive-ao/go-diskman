@@ -44,7 +44,16 @@
 
 ## 구현 (`#ae4993d8`, 조사 뒤)
 
-원문은 백로그 `#ae4993d8` 본문(사람 결정 U·V1, 주제 `#f1cf9a68`). 조사 done 메모의 추천을 따른다.
+원문은 백로그 `#ae4993d8` 본문(사람 결정 U·V1, 주제 `#f1cf9a68`). 설계는 [design.md](../design.md) 「APFS 복제(clone)」 — 조사 결과로 정했다.
+
+조사 결과(`#ed9d733f`, 2026-12-02, 맥 실측): **채택**. `getattrlistbulk`로 PRIVATESIZE·CLONEID를 받고 묶음마다 shared를 1회.
+X 폴더 1.42TB → 2.37GB, Library/Caches 25.24GB → 24.93GB. bulk 순회는 lstat와 비슷하거나 빠름(편차 큼). 부분 복제는 CLONEID가 갈려
+상한으로 남는다. 시험 프로그램: `/private/tmp/claude-501/-Volumes-Develop-workspace-devtools-go-diskman/fa6ab604-b0b7-43f9-a138-bcd88c8a9358/scratchpad/clonetest/`(지워질 수 있음).
+
+- 원문 3의 「하한·상한」은 하나로 정했다: 숨은 공간은 묶음 1회 합계(상한)로 계산하고 부분 복제 한계는 문서에 둔다 — 상·하한 두 숫자는 내지 않는다.
+- 작업자 초안의 별도 「복제 공유 X(그룹 N)」 표시는 쓰지 않는다 — 사람 결정 U(공유 한 숫자). JSON `cloneGroups`도 내지 않는다.
+- 속도: 같은 경로를 바꾸기 전·후 같은 조건으로 3회씩 재서 메모에 적는다. 눈에 띄게 느려지면 수치와 이유.
+- 마운트 경계(firmlink·`mountPoints()`)·권한 거부 수·진행 표시는 bulk 경로에서도 그대로 동작해야 한다.
 
 - 4번(📊 볼륨 자체 사용량)은 조사와 무관해 `#7cb50646`([20261202-volume-own-used.md](20261202-volume-own-used.md))으로 뗐다 — `#ae4993d8`은 1·2·3·5만.
 - 선행: `#ed9d733f`(조사)·`#7cb50646`(같은 `human.go`·`root.go`·`hidden_darwin.go`를 고친다).
@@ -54,5 +63,5 @@
 
 ## 진행 상태
 
-- [ ] 조사 — 할일 `#ed9d733f`
+- [x] 조사 — 할일 `#ed9d733f` · 채택(커밋 없음)
 - [ ] 구현 — 할일 `#ae4993d8` (선행 `#ed9d733f`·`#7cb50646`)
