@@ -118,3 +118,18 @@ func TestWriteJSONAccuracyFields(t *testing.T) {
 		t.Error("a node that is not a mount root must omit \"hidden\"")
 	}
 }
+
+func TestWriteHumanVolumeLine(t *testing.T) {
+	var buf bytes.Buffer
+	WriteHuman(&buf, Result{Volumes: []diskusage.VolumeInfo{
+		{Path: "/a", Total: 1000 << 20, Used: 500 << 20, Avail: 400 << 20, VolumeUsed: 100 << 20},
+		{Path: "/b", Total: 1000 << 20, Used: 500 << 20, Avail: 400 << 20},
+	}})
+	out := buf.String()
+	if !strings.Contains(out, "이 볼륨 100.0MB") || !strings.Contains(out, "컨테이너 전체 사용") {
+		t.Errorf("own-volume line missing:\n%s", out)
+	}
+	if strings.Count(out, "컨테이너 전체") != 1 || !strings.Contains(out, "사용 500.0MB (50%)") {
+		t.Errorf("volume without own figure should keep the plain line:\n%s", out)
+	}
+}

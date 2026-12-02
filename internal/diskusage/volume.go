@@ -10,6 +10,13 @@ type VolumeInfo struct {
 	Total int64  `json:"total"`
 	Used  int64  `json:"used"`
 	Avail int64  `json:"avail"`
+	// VolumeUsed is the bytes this volume alone occupies. On APFS Used is the
+	// whole container, so it differs; 0 (omitted) when the platform has no
+	// per-volume figure or it equals Used.
+	VolumeUsed int64 `json:"volumeUsed,omitempty"`
+	// Mount is the mount point the path lives on; the key for telling
+	// volumes apart (APFS volumes of one container share Total).
+	Mount string `json:"-"`
 }
 
 // Volume reports total/used/available bytes for the filesystem containing path.
@@ -25,7 +32,12 @@ func Volume(path string) (VolumeInfo, error) {
 	free := int64(stat.Bfree) * blockSize
 	used := total - free
 
-	return VolumeInfo{Path: path, Total: total, Used: used, Avail: avail}, nil
+	mount := mountOf(path, &stat)
+	info := VolumeInfo{Path: path, Total: total, Used: used, Avail: avail, Mount: mount}
+	if own, ok := volumeOwnUsed(mount); ok && own != used {
+		info.VolumeUsed = own
+	}
+	return info, nil
 }
 
 // UsedFraction returns the fraction (0-1) of the volume currently in use.

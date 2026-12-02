@@ -44,6 +44,17 @@ func volumeUsed(mount string) (int64, bool) {
 	return used, true
 }
 
+// mountOf returns the mount point statfs reported for path.
+func mountOf(_ string, stat *unix.Statfs_t) string {
+	return unix.ByteSliceToString(stat.Mntonname[:])
+}
+
+// volumeOwnUsed is the volume's own usage as `diskutil apfs list` shows it
+// ("Capacity Consumed"), with no System+Data summing.
+func volumeOwnUsed(mount string) (int64, bool) {
+	return volumeSpaceUsed(mount)
+}
+
 // hiddenCauses reports the macOS-specific holders of unseen space.
 func hiddenCauses(mount string) HiddenCauses {
 	// Snapshots and purgeable files of the boot volume group live on Data.

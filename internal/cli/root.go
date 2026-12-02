@@ -107,7 +107,8 @@ func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 	defer line.Stop()
 
 	var trees []*diskusage.Node
-	volumes := map[int64]diskusage.VolumeInfo{}
+	volumes := map[string]diskusage.VolumeInfo{}
+	var volumeOrder []string
 
 	for _, arg := range args {
 		path, err := filepath.Abs(arg)
@@ -117,7 +118,10 @@ func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 
 		if !opts.noVolume {
 			if v, err := diskusage.Volume(path); err == nil {
-				volumes[v.Total] = v
+				if _, seen := volumes[v.Mount]; !seen {
+					volumeOrder = append(volumeOrder, v.Mount)
+					volumes[v.Mount] = v
+				}
 			}
 		}
 
@@ -138,8 +142,8 @@ func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 	line.Stop()
 
 	volumeList := make([]diskusage.VolumeInfo, 0, len(volumes))
-	for _, v := range volumes {
-		volumeList = append(volumeList, v)
+	for _, m := range volumeOrder {
+		volumeList = append(volumeList, volumes[m])
 	}
 
 	result := output.Result{Volumes: volumeList, Trees: trees, Total: totals.Total, Unique: totals.Unique}

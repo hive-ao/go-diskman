@@ -33,8 +33,14 @@ func WriteHuman(w io.Writer, result Result) {
 		if frac >= 0.85 {
 			warn = "  ⚠️  공간 부족"
 		}
-		fmt.Fprintf(w, "   총 %s · 사용 %s (%.0f%%) · 가용 %s%s\n\n",
-			FormatSize(v.Total), FormatSize(v.Used), frac*100, FormatSize(v.Avail), warn)
+		if v.VolumeUsed > 0 {
+			// APFS: Used is the whole container, so show this volume's own share too.
+			fmt.Fprintf(w, "   총 %s · 이 볼륨 %s · 컨테이너 전체 사용 %s (%.0f%%) · 가용 %s%s\n\n",
+				FormatSize(v.Total), FormatSize(v.VolumeUsed), FormatSize(v.Used), frac*100, FormatSize(v.Avail), warn)
+		} else {
+			fmt.Fprintf(w, "   총 %s · 사용 %s (%.0f%%) · 가용 %s%s\n\n",
+				FormatSize(v.Total), FormatSize(v.Used), frac*100, FormatSize(v.Avail), warn)
+		}
 	}
 
 	var sum int64
