@@ -10,11 +10,12 @@
 - `df`와 동일한 방식으로 볼륨 전체 용량(총/사용/가용)을 함께 보여준다.
 - sparse file(Docker Desktop VM 이미지 등)도 실제 디스크 사용량 기준으로 정확히 계산한다.
 - 하드링크는 폴더마다 그대로 세고, 이 폴더 밖과 함께 쓰는 몫을 `공유 X`로 함께 보인다(`크기 − 공유` ≈ 지우면 비는 양).
-  여러 경로를 주면 같은 파일을 한 번만 센 `합계` 줄이 붙는다.
+  여러 경로를 주면 같은 파일을 한 번만 센 `합계` 줄이 붙는다. macOS APFS 복제(`cp -c`·Finder 복제·앱 캐시·pnpm)도 같은 방식이다 —
+  `공유`는 하드링크+복제 합이고, 합계는 복제 묶음의 공유 블록을 한 번만 센다([docs/design.md](docs/design.md) 「APFS 복제」).
 - 권한 때문에 못 읽은 항목 수를 경로마다 보이고, 마운트 루트를 스캔하면 볼륨 사용량과 스캔 합계의 차이를 `숨은 공간`으로
   원인(권한 거부·로컬 스냅샷·비우기 가능 공간)과 함께 보인다([docs/design.md](docs/design.md) 「권한 거부와 숨은 공간」).
   macOS 📊 줄은 APFS 볼륨 자체 사용량(「이 볼륨」)과 컨테이너 전체 사용량을 함께 보인다(JSON `volumes[].volumeUsed`).
-- `--format json`으로 다른 프로그램이 소비할 수 있는 출력도 지원한다(노드 `shared`, 경로 `permissionDenied`·`volumeUsed`·`hidden`·`hiddenCauses`, 결과 `total`).
+- `--format json`으로 다른 프로그램이 소비할 수 있는 출력도 지원한다(노드 `shared`·`sharedHardlink`·`sharedClone`, 경로 `permissionDenied`·`volumeUsed`·`hidden`·`hiddenCauses`, 결과 `total`).
 - `diskman clean`: 지워도 되는 캐시·앱 데이터를 "지워도 되는 것 / 확인이 필요한 것"으로 나눠 보여 주고,
   체크리스트에서 고른 것만 지운다.
 - macOS와 WSL2(Linux)에서 돈다 — WSL에서는 Linux 기본 규칙·`/proc` 메모리를 쓰고, WSL2면 vhdx 공간 회수 안내를 붙인다([docs/design-wsl.md](docs/design-wsl.md)).
