@@ -42,6 +42,17 @@
 
 제품 코드 변경, 설계 문서 현행화(계획자), 스냅샷이 쥔 공간 계산.
 
+## 구현 (`#ae4993d8`, 조사 뒤)
+
+원문은 백로그 `#ae4993d8` 본문(사람 결정 U·V1, 주제 `#f1cf9a68`). 조사 done 메모의 추천을 따른다.
+
+- 4번(📊 볼륨 자체 사용량)은 조사와 무관해 `#7cb50646`([20261202-volume-own-used.md](20261202-volume-own-used.md))으로 뗐다 — `#ae4993d8`은 1·2·3·5만.
+- 선행: `#ed9d733f`(조사)·`#7cb50646`(같은 `human.go`·`root.go`·`hidden_darwin.go`를 고친다).
+- 조사가 「불가」면 1·3은 하지 않고 2의 JSON 필드(`sharedHardlink`)와 5(한계 문서)만 — 작업자가 메모에 이유를 적는다.
+- 소유 파일: `internal/diskusage/`(measure·readdir·tree·links·hidden_*·새 `clone_*.go`)·`*_test.go`, `internal/output/human.go`·`output.go`·`*_test.go`,
+  `internal/cli/root.go`. README·design.md 현행화는 완료 뒤 계획자(원문 5번은 계획자가 한다).
+
 ## 진행 상태
 
 - [ ] 조사 — 할일 `#ed9d733f`
+- [ ] 구현 — 할일 `#ae4993d8` (선행 `#ed9d733f`·`#7cb50646`)
