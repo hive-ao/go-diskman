@@ -30,3 +30,4 @@
 ## 스캔 정확도
 
 - [x] 하드링크 공유 몫·권한 거부 수·마운트 루트 숨은 공간 ([20261202-scan-accuracy.md](20261202-scan-accuracy.md)) — 설계: [design.md](../design.md) 「하드링크」·「권한 거부와 숨은 공간」
+- [ ] 조사: APFS 복제(clone) 파일 과대 계상 줄이기 ([20261202-apfs-clone.md](20261202-apfs-clone.md))
