@@ -32,3 +32,10 @@ func mountPoints() map[string]bool {
 	}
 	return mounts
 }
+
+// isMountRoot reports whether path is where a filesystem is mounted. It
+// reads the mount table for the same reason mountPoints exists: the device
+// ID of / and /System/Volumes/Data is the same.
+func isMountRoot(path string) bool {
+	return mountPoints()[path]
+}

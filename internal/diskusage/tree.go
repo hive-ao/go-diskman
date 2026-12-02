@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // Node is one directory (or file) in a size-ranked usage tree.
@@ -21,6 +22,20 @@ type Node struct {
 	Children      []*Node `json:"children,omitempty"`
 	TruncatedN    int     `json:"truncatedCount,omitempty"` // entries omitted at this level because TopN was exceeded
 	TruncatedSize int64   `json:"truncatedSize,omitempty"`  // combined size of the omitted entries
+	// Shared is how many of Size's bytes belong to hard-linked files that
+	// the scan also found outside this node, so Size-Shared approximates
+	// what deleting the node would free. Set by Resolve.
+	Shared int64 `json:"shared,omitempty"`
+	// PermissionDenied counts entries the walk could not read for lack of
+	// permission. Only set on the root of a scanned path.
+	PermissionDenied int `json:"permissionDenied,omitempty"`
+	// VolumeUsed is the space the volume mounted at this node occupies.
+	// Only set by MeasureHidden on a root that is a mount point.
+	VolumeUsed int64 `json:"volumeUsed,omitempty"`
+	// Hidden is the part of VolumeUsed the scan did not reach. It stays
+	// zero when the scan adds up to more than the volume uses.
+	Hidden       int64         `json:"hidden,omitempty"`
+	HiddenCauses *HiddenCauses `json:"hiddenCauses,omitempty"`
 }
 
 // TreeOptions controls how a usage tree is built and displayed.
@@ -41,6 +56,18 @@ type TreeOptions struct {
 	// Progress, when set, is updated as files are counted so a caller can
 	// show how far the scan has got. It does not change the result.
 	Progress *Progress
+	// Links, when set, records every hard-linked file the walk meets so
+	// Resolve can work out shared sizes afterwards. Pass the same value to
+	// every BuildTree of one run to see links that span scanned paths.
+	Links *Links
+}
+
+// walkState is what one BuildTree run shares between its goroutines.
+type walkState struct {
+	mounts map[string]bool
+	prog   *Progress
+	links  *Links
+	denied atomic.Int64
 }
 
 // DefaultTreeOptions returns the options used when a caller does not
@@ -71,7 +98,7 @@ func BuildTree(root string, opts TreeOptions) (*Node, error) {
 	}
 
 	node := &Node{Name: root, Path: root, IsDir: true}
-	mounts := mountPoints()
+	ws := &walkState{mounts: mountPoints(), prog: opts.Progress, links: opts.Links}
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -83,7 +110,7 @@ func BuildTree(root string, opts TreeOptions) (*Node, error) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			child := scanEntry(root, item, opts.MaxDepth-1, mounts, opts.Progress)
+			child := scanEntry(root, item, opts.MaxDepth-1, ws)
 
 			mu.Lock()
 			node.Children = append(node.Children, child)
@@ -93,6 +120,7 @@ func BuildTree(root string, opts TreeOptions) (*Node, error) {
 	}
 
 	wg.Wait()
+	node.PermissionDenied = int(ws.denied.Load())
 	applyLimits(node, opts)
 	return node, nil
 }
@@ -101,7 +129,7 @@ func BuildTree(root string, opts TreeOptions) (*Node, error) {
 // Directories are fully walked (via buildSubtree) so their Size is exact
 // regardless of childMaxDepth; childMaxDepth only limits how many further
 // levels are materialized as tree nodes.
-func scanEntry(parentPath string, item fs.DirEntry, childMaxDepth int, mounts map[string]bool, prog *Progress) *Node {
+func scanEntry(parentPath string, item fs.DirEntry, childMaxDepth int, ws *walkState) *Node {
 	path := filepath.Join(parentPath, item.Name())
 
 	if item.Type()&fs.ModeSymlink != 0 {
@@ -111,14 +139,19 @@ func scanEntry(parentPath string, item fs.DirEntry, childMaxDepth int, mounts ma
 		size := int64(0)
 		if info, err := item.Info(); err == nil {
 			size = diskUsage(info)
+			if id, ok := hardLinkID(info); ok && ws.links != nil {
+				ws.links.add([]linkRec{{id: id, size: size, path: path}})
+			}
+		} else if os.IsPermission(err) {
+			ws.denied.Add(1)
 		}
-		prog.addFile(size)
+		ws.prog.addFile(size)
 		return &Node{Name: item.Name(), Path: path, Size: size}
 	}
 
 	// On a walk error buildSubtree still returns the sizes counted so far;
 	// keep them rather than reporting the directory as 0B.
-	node, _ := buildSubtree(path, item.Name(), childMaxDepth, mounts, prog)
+	node, _ := buildSubtree(path, item.Name(), childMaxDepth, ws)
 	return node
 }
 
@@ -128,10 +161,20 @@ func scanEntry(parentPath string, item fs.DirEntry, childMaxDepth int, mounts ma
 // materialized ancestor, so every node's Size stays exact. mounts (from
 // mountPoints) is used to stop at filesystem boundaries that a device-ID
 // comparison alone cannot see — see mounts_darwin.go.
-func buildSubtree(path, name string, maxDepth int, mounts map[string]bool, prog *Progress) (*Node, error) {
+func buildSubtree(path, name string, maxDepth int, ws *walkState) (*Node, error) {
 	root := &Node{Name: name, Path: path, IsDir: true}
 	index := map[string]*Node{path: root}
+	mounts, prog := ws.mounts, ws.prog
 	prog.enter(path)
+
+	// Hard links are collected here and handed over once, so the shared
+	// recorder's lock is taken per subtree rather than per file.
+	var links []linkRec
+	defer func() {
+		if ws.links != nil {
+			ws.links.add(links)
+		}
+	}()
 
 	var rootDev uint64
 	var haveRootDev bool
@@ -143,7 +186,11 @@ func buildSubtree(path, name string, maxDepth int, mounts map[string]bool, prog 
 		if err != nil {
 			// Entries can vanish mid-walk (e.g. temp dirs under /tmp); skip
 			// them instead of aborting, which would drop the whole subtree.
-			if os.IsPermission(err) || os.IsNotExist(err) {
+			if os.IsPermission(err) {
+				ws.denied.Add(1)
+				return nil
+			}
+			if os.IsNotExist(err) {
 				return nil
 			}
 			return err
@@ -160,7 +207,11 @@ func buildSubtree(path, name string, maxDepth int, mounts map[string]bool, prog 
 
 		info, err := d.Info()
 		if err != nil {
-			if os.IsPermission(err) || os.IsNotExist(err) {
+			if os.IsPermission(err) {
+				ws.denied.Add(1)
+				return nil
+			}
+			if os.IsNotExist(err) {
 				return nil
 			}
 			return err
@@ -191,6 +242,11 @@ func buildSubtree(path, name string, maxDepth int, mounts map[string]bool, prog 
 
 		size := diskUsage(info)
 		prog.addFile(size)
+		if ws.links != nil {
+			if id, ok := hardLinkID(info); ok {
+				links = append(links, linkRec{id: id, size: size, path: p})
+			}
+		}
 
 		for anc := filepath.Dir(p); ; anc = filepath.Dir(anc) {
 			if n, ok := index[anc]; ok {
@@ -206,11 +262,19 @@ func buildSubtree(path, name string, maxDepth int, mounts map[string]bool, prog 
 	return root, err
 }
 
-// applyLimits sorts each level by size, folds entries past TopN into
+// applyLimits sorts each level by size (then name), folds entries past TopN into
 // TruncatedN/TruncatedSize, and hides (but does not discard the size of)
 // children that fall below Threshold relative to their parent.
 func applyLimits(node *Node, opts TreeOptions) {
-	sort.Slice(node.Children, func(i, j int) bool { return node.Children[i].Size > node.Children[j].Size })
+	// Ties break on the name so that the parallel walk's arrival order never
+	// decides which entries are shown or folded away.
+	sort.Slice(node.Children, func(i, j int) bool {
+		a, b := node.Children[i], node.Children[j]
+		if a.Size != b.Size {
+			return a.Size > b.Size
+		}
+		return a.Name < b.Name
+	})
 
 	if opts.TopN > 0 && len(node.Children) > opts.TopN {
 		for _, c := range node.Children[opts.TopN:] {

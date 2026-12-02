@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-02
+- - scan: 하드링크 `공유 X`·inode 1회 `합계`, `권한 때문에 못 읽음 N개`, 마운트 루트 `숨은 공간 X`+원인을 보인다(JSON `shared`·`total`·`permissionDenied`·`volumeUsed`·`hidden`·`hiddenCauses`). 자세한 내용은 `changelog/20261202.md`.
+
 ## 2026-11-27
 
 - clean: 규칙 `action: manual`(+`manual_command`)로 sudo 시스템 영역을 지우지 않고 크기와 사람이 칠 명령만 보인다. Linux 기본 규칙 `journald`·`apt-cache`·`rotated-logs`·`crash-dumps` 추가. 선택·`--yes` 삭제 불가(`skipped`), `--agent` JSON에 `kind`·`command` 추가. 자세한 내용은 `changelog/20261127.md`.

@@ -25,6 +25,13 @@ const (
 type Result struct {
 	Volumes []diskusage.VolumeInfo `json:"volumes"`
 	Trees   []*diskusage.Node      `json:"trees"`
+	// Total is the disk usage of all trees together with every file
+	// counted once; hard links and overlapping paths make it smaller than
+	// the sum of the trees' sizes.
+	Total int64 `json:"total"`
+	// Unique holds, per tree, its size with hard links counted once. It is
+	// only used to compare a mount root's scan with its volume's usage.
+	Unique []int64 `json:"-"`
 }
 
 // Write renders result to w according to format.
@@ -36,7 +43,7 @@ func Write(w io.Writer, format Format, result Result) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(result)
 	case FormatHuman, "":
-		WriteHuman(w, result.Volumes, result.Trees)
+		WriteHuman(w, result)
 		return nil
 	default:
 		return fmt.Errorf("알 수 없는 출력 형식: %s", format)

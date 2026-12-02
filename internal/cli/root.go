@@ -101,6 +101,7 @@ func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 		TopN:        opts.topN,
 		Concurrency: opts.concurrency,
 		Progress:    &diskusage.Progress{},
+		Links:       diskusage.NewLinks(),
 	}
 	line := progress.Start(os.Stderr, progress.Enabled(os.Stderr, st.agent), scanLine(treeOpts.Progress))
 	defer line.Stop()
@@ -127,6 +128,13 @@ func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 		trees = append(trees, tree)
 	}
 
+	// Shared sizes and hidden space need every path scanned first: a hard
+	// link may span two of them.
+	totals := diskusage.Resolve(trees, treeOpts.Links)
+	for i, tree := range trees {
+		diskusage.MeasureHidden(tree, totals.Unique[i])
+	}
+
 	line.Stop()
 
 	volumeList := make([]diskusage.VolumeInfo, 0, len(volumes))
@@ -134,7 +142,7 @@ func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 		volumeList = append(volumeList, v)
 	}
 
-	result := output.Result{Volumes: volumeList, Trees: trees}
+	result := output.Result{Volumes: volumeList, Trees: trees, Total: totals.Total, Unique: totals.Unique}
 	if st.agent {
 		st.noticeVHDX(nil, true)
 		return cliutil.WriteOK(cmd.OutOrStdout(), result, st.warnings)

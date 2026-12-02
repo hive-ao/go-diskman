@@ -118,7 +118,7 @@ func TestBuildTreeTopNTruncates(t *testing.T) {
 func TestBuildSubtreeSkipsVanishedPath(t *testing.T) {
 	gone := filepath.Join(t.TempDir(), "gone")
 
-	if _, err := buildSubtree(gone, "gone", 1, nil, nil); err != nil {
+	if _, err := buildSubtree(gone, "gone", 1, &walkState{}); err != nil {
 		t.Errorf("buildSubtree on a vanished path returned %v, want nil", err)
 	}
 }
