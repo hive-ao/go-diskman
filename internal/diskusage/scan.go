@@ -32,17 +32,3 @@ func device(info os.FileInfo) (uint64, bool) {
 
 // fileID identifies one file on disk regardless of how many paths name it.
 type fileID struct{ dev, ino uint64 }
-
-// hardLinkID returns info's identity when it is a regular file with more
-// than one link — the only files whose size can be counted under several
-// paths at once.
-func hardLinkID(info os.FileInfo) (fileID, bool) {
-	if !info.Mode().IsRegular() {
-		return fileID{}, false
-	}
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || uint64(st.Nlink) < 2 {
-		return fileID{}, false
-	}
-	return fileID{dev: uint64(st.Dev), ino: uint64(st.Ino)}, true
-}

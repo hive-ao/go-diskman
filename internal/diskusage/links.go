@@ -16,44 +16,65 @@ type linkRec struct {
 	path string
 }
 
-// Links records the hard-linked files met while scanning. The walk only
-// appends to it; nothing is worked out until Resolve, so recording does not
-// add a second pass over the filesystem. Safe for concurrent use.
+// cloneKey names one set of APFS clones: files that were cloned from one
+// another share the id on one volume.
+type cloneKey struct{ dev, id uint64 }
+
+// cloneRec is one path whose file shares blocks with its clones.
+type cloneRec struct {
+	key    cloneKey
+	shared int64 // allocation minus the bytes only this file holds
+	path   string
+}
+
+// scanRecs is what one subtree's walk hands to Links.
+type scanRecs struct {
+	links  []linkRec
+	clones []cloneRec
+}
+
+// Links records the hard-linked files and APFS clones met while scanning.
+// The walk only appends to it; nothing is worked out until Resolve, so
+// recording does not add a second pass over the filesystem. Safe for
+// concurrent use.
 type Links struct {
-	mu   sync.Mutex
-	recs []linkRec
+	mu     sync.Mutex
+	recs   []linkRec
+	clones []cloneRec
 }
 
 // NewLinks returns an empty recorder to pass as TreeOptions.Links.
 func NewLinks() *Links { return &Links{} }
 
-func (l *Links) add(recs []linkRec) {
-	if len(recs) == 0 {
+func (l *Links) add(r scanRecs) {
+	if len(r.links) == 0 && len(r.clones) == 0 {
 		return
 	}
 	l.mu.Lock()
-	l.recs = append(l.recs, recs...)
+	l.recs = append(l.recs, r.links...)
+	l.clones = append(l.clones, r.clones...)
 	l.mu.Unlock()
 }
 
 // Totals is what a whole run adds up to once every file is counted once.
 type Totals struct {
 	// Total is the disk usage of all scanned paths together. It is smaller
-	// than the sum of the trees' sizes when hard links (or overlapping
-	// paths) made the same file count under more than one of them.
+	// than the sum of the trees' sizes when hard links, clones (or
+	// overlapping paths) made the same blocks count under more than one file.
 	Total int64
 	// Unique holds, per tree and in the same order, that tree's size with
-	// each hard-linked file counted once.
+	// each hard-linked file and each set of clones counted once.
 	Unique []int64
 }
 
-// Resolve fills in Node.Shared across trees and returns the run's totals.
+// Resolve fills in Node.Shared, SharedHardlink and SharedClone across trees and returns the run's totals.
 // Call it once, after every BuildTree that was given links has returned.
 //
 // A node shares a file when the scan found a link to it inside the node and
 // another one outside it — in a sibling, another tree, anywhere. Two links
 // inside the same node are not shared. Links the scan never reached are
-// unknown, so Shared is a lower bound.
+// unknown, so Shared is a lower bound. Clones follow the same rule, with the
+// blocks the clones share counted once per set (see resolveClones).
 //
 // Membership is decided from the recorded file paths rather than from the
 // nodes the walk built, because applyLimits has already dropped some of
@@ -94,14 +115,132 @@ func Resolve(trees []*Node, links *Links) Totals {
 		}
 		for n, c := range counts {
 			if c < k {
-				n.Shared += g.size
+				n.SharedHardlink += g.size
 			}
 			if i, isRoot := rootOf[n]; isRoot {
 				totals.Unique[i] -= int64(c-1) * g.size
 			}
 		}
 	}
+	resolveClones(links, index, rootOf, &totals)
+
+	for _, t := range trees {
+		sumShared(t)
+	}
 	return totals
+}
+
+// sumShared sets Shared, the one figure shown, to the hard-linked and cloned
+// parts together.
+func sumShared(n *Node) {
+	n.Shared = n.SharedHardlink + n.SharedClone
+	for _, c := range n.Children {
+		sumShared(c)
+	}
+}
+
+// cloneGroup is one set of clones and the distinct paths found for it.
+type cloneGroup struct {
+	paths  []string
+	shared map[string]int64
+}
+
+// resolveClones counts each set of clones' shared blocks once.
+//
+// A file in a set holds shared bytes it has in common with the others and
+// private bytes only it holds. Counting every file's full allocation counts
+// the shared blocks once per file, so the total drops by the shared bytes of
+// all the files but one. Node.SharedClone is, like the hard-link case, the
+// shared bytes of the files inside a node whenever the set has a file
+// outside it.
+//
+// A file edited after it was cloned gets a new set id and is no longer tied
+// to its source, so the blocks it still shares are counted twice: the total
+// is an upper bound.
+func resolveClones(links *Links, index map[string][]*Node, rootOf map[*Node]int, totals *Totals) {
+	groups := groupClones(links)
+	type acc struct {
+		count int
+		sum   int64
+		max   int64
+	}
+	accs := map[*Node]*acc{}
+	for _, g := range groups {
+		k := len(g.paths)
+		var sum, max int64
+		for _, p := range g.paths {
+			s := g.shared[p]
+			sum += s
+			max = maxInt64(max, s)
+		}
+		totals.Total -= sum - max
+
+		clear(accs)
+		for _, p := range g.paths {
+			s := g.shared[p]
+			for anc, ok := p, true; ok; anc, ok = parentPath(anc) {
+				for _, n := range index[anc] {
+					a := accs[n]
+					if a == nil {
+						a = &acc{}
+						accs[n] = a
+					}
+					a.count++
+					a.sum += s
+					a.max = maxInt64(a.max, s)
+				}
+			}
+		}
+		for n, a := range accs {
+			if a.count < k {
+				n.SharedClone += a.sum
+			}
+			if i, isRoot := rootOf[n]; isRoot {
+				totals.Unique[i] -= a.sum - a.max
+			}
+		}
+	}
+}
+
+func maxInt64(a, b int64) int64 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+// groupClones gathers the clone records per set. A set that ends up with one
+// path shares nothing the scan can see and is dropped. Paths are
+// de-duplicated because overlapping scan paths record the same path twice.
+func groupClones(links *Links) []*cloneGroup {
+	if links == nil {
+		return nil
+	}
+	links.mu.Lock()
+	defer links.mu.Unlock()
+
+	byKey := map[cloneKey]*cloneGroup{}
+	var groups []*cloneGroup
+	for _, r := range links.clones {
+		g := byKey[r.key]
+		if g == nil {
+			g = &cloneGroup{shared: map[string]int64{}}
+			byKey[r.key] = g
+			groups = append(groups, g)
+		}
+		if _, dup := g.shared[r.path]; !dup {
+			g.paths = append(g.paths, r.path)
+		}
+		g.shared[r.path] = r.shared
+	}
+	kept := groups[:0]
+	for _, g := range groups {
+		if len(g.paths) > 1 {
+			slices.Sort(g.paths)
+			kept = append(kept, g)
+		}
+	}
+	return kept
 }
 
 // linkGroup is one hard-linked file and the distinct paths found for it.

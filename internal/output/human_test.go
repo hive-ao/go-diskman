@@ -133,3 +133,16 @@ func TestWriteHumanVolumeLine(t *testing.T) {
 		t.Errorf("volume without own figure should keep the plain line:\n%s", out)
 	}
 }
+
+func TestWriteJSONSharedParts(t *testing.T) {
+	var buf bytes.Buffer
+	n := &diskusage.Node{Name: "a", Path: "/a", Size: 10, Shared: 7, SharedHardlink: 3, SharedClone: 4}
+	if err := Write(&buf, FormatJSON, Result{Trees: []*diskusage.Node{n}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"shared": 7`, `"sharedHardlink": 3`, `"sharedClone": 4`} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("JSON lacks %s:\n%s", want, buf.String())
+		}
+	}
+}

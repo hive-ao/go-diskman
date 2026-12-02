@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-02
+- scan: APFS 복제(clone) 공유 블록을 묶음마다 1회만 세어 합계·숨은 공간에 반영, `공유 X`에 합침(JSON `sharedHardlink`·`sharedClone`). macOS 순회는 getattrlistbulk. 자세한 내용은 `changelog/20261202.md`.
 - volumes: 📊 줄에 APFS 볼륨 자체 사용량(`이 볼륨`)을 컨테이너 전체와 함께 보이고 볼륨(마운트)별로 따로 나눈다(JSON `volumes[].volumeUsed`). 자세한 내용은 `changelog/20261202.md`.
 - - scan: 하드링크 `공유 X`·inode 1회 `합계`, `권한 때문에 못 읽음 N개`, 마운트 루트 `숨은 공간 X`+원인을 보인다(JSON `shared`·`total`·`permissionDenied`·`volumeUsed`·`hidden`·`hiddenCauses`). 자세한 내용은 `changelog/20261202.md`.
 

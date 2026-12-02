@@ -3,12 +3,10 @@
 package diskusage
 
 import (
-	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
-	"strings"
 	"sync"
 	"sync/atomic"
 )
@@ -22,10 +20,13 @@ type Node struct {
 	Children      []*Node `json:"children,omitempty"`
 	TruncatedN    int     `json:"truncatedCount,omitempty"` // entries omitted at this level because TopN was exceeded
 	TruncatedSize int64   `json:"truncatedSize,omitempty"`  // combined size of the omitted entries
-	// Shared is how many of Size's bytes belong to hard-linked files that
-	// the scan also found outside this node, so Size-Shared approximates
-	// what deleting the node would free. Set by Resolve.
-	Shared int64 `json:"shared,omitempty"`
+	// Shared is how many of Size's bytes belong to hard-linked files and to
+	// APFS clones that the scan also found outside this node, so
+	// Size-Shared approximates what deleting the node would free. It is
+	// SharedHardlink plus SharedClone. Set by Resolve.
+	Shared         int64 `json:"shared,omitempty"`
+	SharedHardlink int64 `json:"sharedHardlink,omitempty"`
+	SharedClone    int64 `json:"sharedClone,omitempty"`
 	// PermissionDenied counts entries the walk could not read for lack of
 	// permission. Only set on the root of a scanned path.
 	PermissionDenied int `json:"permissionDenied,omitempty"`
@@ -87,7 +88,7 @@ func BuildTree(root string, opts TreeOptions) (*Node, error) {
 		opts.MaxDepth = 0
 	}
 
-	items, err := os.ReadDir(root)
+	items, err := listDir(root)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +106,7 @@ func BuildTree(root string, opts TreeOptions) (*Node, error) {
 
 	for _, item := range items {
 		wg.Add(1)
-		go func(item fs.DirEntry) {
+		go func(item entryInfo) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
@@ -129,52 +130,62 @@ func BuildTree(root string, opts TreeOptions) (*Node, error) {
 // Directories are fully walked (via buildSubtree) so their Size is exact
 // regardless of childMaxDepth; childMaxDepth only limits how many further
 // levels are materialized as tree nodes.
-func scanEntry(parentPath string, item fs.DirEntry, childMaxDepth int, ws *walkState) *Node {
-	path := filepath.Join(parentPath, item.Name())
+func scanEntry(parentPath string, item entryInfo, childMaxDepth int, ws *walkState) *Node {
+	path := filepath.Join(parentPath, item.name)
 
-	if item.Type()&fs.ModeSymlink != 0 {
-		return &Node{Name: item.Name(), Path: path, IsDir: item.IsDir()}
+	if item.isSymlink() {
+		return &Node{Name: item.name, Path: path}
 	}
-	if !item.IsDir() {
+	if !item.isDir() {
 		size := int64(0)
-		if info, err := item.Info(); err == nil {
-			size = diskUsage(info)
-			if id, ok := hardLinkID(info); ok && ws.links != nil {
-				ws.links.add([]linkRec{{id: id, size: size, path: path}})
-			}
-		} else if os.IsPermission(err) {
+		if item.err == nil {
+			size = item.size
+			var recs scanRecs
+			recordFile(&recs, &item, path, ws)
+			ws.links.add(recs)
+		} else if os.IsPermission(item.err) {
 			ws.denied.Add(1)
 		}
 		ws.prog.addFile(size)
-		return &Node{Name: item.Name(), Path: path, Size: size}
+		return &Node{Name: item.name, Path: path, Size: size}
 	}
 
 	// On a walk error buildSubtree still returns the sizes counted so far;
 	// keep them rather than reporting the directory as 0B.
-	node, _ := buildSubtree(path, item.Name(), childMaxDepth, ws)
+	node, _ := buildSubtree(path, item.name, childMaxDepth, ws)
 	return node
+}
+
+// recordFile notes a file that can share blocks with another path: a hard
+// link by its inode, otherwise a clone by its clone id. Nothing is recorded
+// when links is not collecting.
+func recordFile(recs *scanRecs, e *entryInfo, path string, ws *walkState) {
+	if ws.links == nil {
+		return
+	}
+	if id, ok := e.hardLinkID(); ok {
+		recs.links = append(recs.links, linkRec{id: id, size: e.size, path: path})
+		return
+	}
+	if key, shared, ok := e.cloneShared(); ok {
+		recs.clones = append(recs.clones, cloneRec{key: key, shared: shared, path: path})
+	}
 }
 
 // buildSubtree walks path exactly once and returns a Node tree rooted at
 // path. Directory nodes are materialized down to maxDepth levels below
 // path; files deeper than that still contribute their size to the nearest
-// materialized ancestor, so every node's Size stays exact. mounts (from
+// materialized ancestor, so every node's Size stays exact. ws.mounts (from
 // mountPoints) is used to stop at filesystem boundaries that a device-ID
 // comparison alone cannot see — see mounts_darwin.go.
 func buildSubtree(path, name string, maxDepth int, ws *walkState) (*Node, error) {
 	root := &Node{Name: name, Path: path, IsDir: true}
-	index := map[string]*Node{path: root}
-	mounts, prog := ws.mounts, ws.prog
-	prog.enter(path)
+	ws.prog.enter(path)
 
-	// Hard links are collected here and handed over once, so the shared
+	// Shared files are collected here and handed over once, so the shared
 	// recorder's lock is taken per subtree rather than per file.
-	var links []linkRec
-	defer func() {
-		if ws.links != nil {
-			ws.links.add(links)
-		}
-	}()
+	var recs scanRecs
+	defer func() { ws.links.add(recs) }()
 
 	var rootDev uint64
 	var haveRootDev bool
@@ -182,84 +193,93 @@ func buildSubtree(path, name string, maxDepth int, ws *walkState) (*Node, error)
 		rootDev, haveRootDev = device(info)
 	}
 
-	err := filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			// Entries can vanish mid-walk (e.g. temp dirs under /tmp); skip
-			// them instead of aborting, which would drop the whole subtree.
-			if os.IsPermission(err) {
-				ws.denied.Add(1)
-				return nil
-			}
-			if os.IsNotExist(err) {
-				return nil
-			}
-			return err
+	w := subtreeWalk{maxDepth: maxDepth, ws: ws, recs: &recs, rootDev: rootDev, haveRootDev: haveRootDev}
+	size, err := w.dir(path, root, 0)
+	root.Size = size
+	return root, err
+}
+
+// subtreeWalk is the state of one buildSubtree walk.
+type subtreeWalk struct {
+	maxDepth    int
+	ws          *walkState
+	recs        *scanRecs
+	rootDev     uint64
+	haveRootDev bool
+}
+
+// dir walks dir and returns the disk usage of everything under it. A
+// directory within maxDepth gets its own node, whose Size is that usage;
+// deeper ones only add to their ancestors' totals. On an error the usage
+// counted so far is still returned.
+func (w *subtreeWalk) dir(dir string, parent *Node, depth int) (int64, error) {
+	items, err := listDir(dir)
+	if err != nil {
+		// Entries can vanish mid-walk (e.g. temp dirs under /tmp); skip
+		// them instead of aborting, which would drop the whole subtree.
+		if os.IsPermission(err) {
+			w.ws.denied.Add(1)
+			return 0, nil
 		}
-		if p == path {
-			return nil
+		if os.IsNotExist(err) {
+			return 0, nil
 		}
-		if d.Type()&fs.ModeSymlink != 0 {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
+		return 0, err
+	}
+	mounts, prog := w.ws.mounts, w.ws.prog
+	var total int64
+	for i := range items {
+		it := &items[i]
+		p := dir + string(os.PathSeparator) + it.name
+		if dir == string(os.PathSeparator) {
+			p = dir + it.name
 		}
 
-		info, err := d.Info()
-		if err != nil {
-			if os.IsPermission(err) {
-				ws.denied.Add(1)
-				return nil
+		if it.isSymlink() {
+			continue
+		}
+		if it.err != nil {
+			if os.IsPermission(it.err) {
+				w.ws.denied.Add(1)
+				continue
 			}
-			if os.IsNotExist(err) {
-				return nil
+			if os.IsNotExist(it.err) {
+				continue
 			}
-			return err
+			return total, it.err
 		}
 
-		if d.IsDir() {
+		if it.isDir() {
 			if mounts[p] {
-				return filepath.SkipDir // p is itself a separate mount (e.g. a macOS firmlink target)
+				continue // p is itself a separate mount (e.g. a macOS firmlink target)
 			}
-			if haveRootDev {
-				if dev, ok := device(info); ok && dev != rootDev {
-					return filepath.SkipDir // crossed onto a different volume
-				}
+			if w.haveRootDev && it.dev != w.rootDev {
+				continue // crossed onto a different volume
 			}
 			prog.enter(p)
-			if rel, relErr := filepath.Rel(path, p); relErr == nil {
-				depth := strings.Count(rel, string(filepath.Separator)) + 1
-				if depth <= maxDepth {
-					if parent, ok := index[filepath.Dir(p)]; ok {
-						child := &Node{Name: d.Name(), Path: p, IsDir: true}
-						parent.Children = append(parent.Children, child)
-						index[p] = child
-					}
-				}
+			var child *Node
+			if depth+1 <= w.maxDepth && parent != nil {
+				child = &Node{Name: it.name, Path: p, IsDir: true}
+				parent.Children = append(parent.Children, child)
 			}
-			return nil
+			// Below the materialized levels no node is kept, so parent is nil
+			// and the recursion only returns totals.
+			size, err := w.dir(p, child, depth+1)
+			if child != nil {
+				child.Size = size
+			}
+			total += size
+			if err != nil {
+				return total, err
+			}
+			continue
 		}
 
-		size := diskUsage(info)
-		prog.addFile(size)
-		if ws.links != nil {
-			if id, ok := hardLinkID(info); ok {
-				links = append(links, linkRec{id: id, size: size, path: p})
-			}
-		}
-
-		for anc := filepath.Dir(p); ; anc = filepath.Dir(anc) {
-			if n, ok := index[anc]; ok {
-				n.Size += size
-			}
-			if anc == path {
-				break
-			}
-		}
-		return nil
-	})
-
-	return root, err
+		prog.addFile(it.size)
+		recordFile(w.recs, it, p, w.ws)
+		total += it.size
+	}
+	return total, nil
 }
 
 // applyLimits sorts each level by size (then name), folds entries past TopN into
