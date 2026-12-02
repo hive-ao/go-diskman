@@ -52,5 +52,5 @@ README·design.md 현행화는 완료 뒤 계획자가 한다.
 
 ## 진행 상태
 
-- [ ] 구현 — 할일 `#4e56e193`
-- [ ] 현행화 — README 출력 설명, design.md 「현재 구현 한계」·APFS used 실측 반영 (계획자)
+- [x] 구현 — 할일 `#4e56e193` · 커밋 b15a17c (origin push 사람 결정 대기)
+- [x] 현행화 — README·design.md (APFS used=컨테이너 전체, clone 과대 계상 한계)

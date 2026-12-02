@@ -165,7 +165,14 @@ pnpm store·Time Machine·`cp -l`처럼 같은 inode를 여러 경로가 가리�
   `st_dev`가 다르거나 경로가 `/`인 경우.
 - **원인 안내**(있는 것만): 권한 거부 수, macOS 로컬 스냅샷 수(`tmutil listlocalsnapshots <마운트>`), macOS 비우기 가능
   (purgeable) 공간. Linux(WSL)에는 스냅샷·purgeable 안내가 없다.
-- APFS에서 `Volume().Used`가 그 볼륨 자체 사용량인지 컨테이너 전체인지는 구현 할일에서 실측한다 — 결과는 이 절에 반영한다.
+- **APFS 볼륨 used는 statfs로 얻을 수 없다** — statfs의 `blocks − bfree`는 같은 컨테이너의 모든 볼륨이 같은 값(컨테이너 전체
+  사용량, `diskutil apfs list` 「Capacity In Use By Volumes」)을 낸다(실측 2026-12-02). 그래서 숨은 공간은 `getattrlist(ATTR_VOL_SPACEUSED)`
+  (purego)로 볼륨 자체 사용량을 읽는다. 맨 위 📊 볼륨 줄의 「사용」(`Volume()`)은 바꾸지 않았다 — **APFS에서는 컨테이너 전체 값**이다.
+- macOS `/`의 볼륨 사용량은 System + Data 볼륨의 합이다 — `/` 스캔은 firmlink로 Data 내용을 함께 걷는다. 스냅샷·purgeable은 Data 기준.
+- purgeable = CoreFoundation `kCFURLVolumeAvailableCapacityForImportantUsageKey − kCFURLVolumeAvailableCapacityKey`(purego).
+  로컬 스냅샷 수는 `tmutil listlocalsnapshots <마운트>`(5초 상한)의 줄 수.
+- **스캔 합계가 볼륨 사용량보다 크면** 숨은 공간 대신 `볼륨 사용량 X보다 스캔 합계가 큼` 안내를 낸다 — APFS 복제(clone) 파일은
+  블록을 함께 쓰는데 파일마다 세기 때문이다(아래 「현재 구현 한계」). 실측에서 Data·Preboot·개발 볼륨 모두 이 경우였다.
 
 ## 현재 구현 한계
 
@@ -173,3 +180,8 @@ pnpm store·Time Machine·`cp -l`처럼 같은 inode를 여러 경로가 가리�
   위해서다. 링크가 큰 파일을 가리켜도 이 도구의 트리에는 반영되지 않는다.
 - 볼륨 중복 제거가 `Total` 값 동일성에 의존한다 (위 "볼륨 요약" 절 참고).
 - TUI(대화형 화면)는 없다. 매 실행마다 전체를 다시 스캔해 정적으로 출력한다.
+- **APFS 복제(clone) 파일은 파일마다 센다** — 블록을 함께 쓰는 복제본도 각자 `Blocks*512`를 내므로 합계가 실제보다 크다.
+  `/System/Volumes/Data`는 앱 코드 서명 복제본(`/private/var/folders/…/X`) 때문에 스캔 합계 1.5TB > 볼륨 사용량 340GB였다(2026-12-02).
+  macOS pnpm도 store↔node_modules를 하드링크가 아니라 복제로 잇는 경우가 많아 `공유` 표시가 적게 나온다.
+- 하드링크 공유 판정은 경로 문자열 기준이라, 심볼릭 링크로 같은 곳을 가리키는 두 경로를 함께 주면 공유로 잡힌다.
+  하드링크 경로를 메모리에 모으므로 링크가 아주 많으면 메모리가 그만큼 는다.
