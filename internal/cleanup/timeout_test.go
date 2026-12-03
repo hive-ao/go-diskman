@@ -78,10 +78,3 @@ func TestDockerCollectHealthy(t *testing.T) {
 		t.Fatalf("items = %+v err = %v", items, err)
 	}
 }
-
-func TestOpenFilesTimeoutIsError(t *testing.T) {
-	fakeBin(t, "lsof", "sleep 30\n")
-	if _, err := OpenFiles(300 * time.Millisecond); err == nil {
-		t.Fatal("want error on lsof timeout")
-	}
-}

@@ -182,6 +182,10 @@ func IsMountPoint(path string) bool {
 	if err != nil {
 		return false
 	}
+	if filepath.Dir(path) == path {
+		// The filesystem root has no parent to differ from, yet is always a mount.
+		return info.IsDir()
+	}
 	parent, err := os.Lstat(filepath.Dir(path))
 	if err != nil {
 		return false
