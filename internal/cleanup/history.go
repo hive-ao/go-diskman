@@ -16,6 +16,8 @@ type Run struct {
 	Time    time.Time `json:"time"`
 	Results []Result  `json:"results"`
 	Total   int64     `json:"total"`
+	// Trashed is the total size moved to the trash, which Total leaves out.
+	Trashed int64 `json:"trashed,omitempty"`
 }
 
 func historyPath(env Env) string {
@@ -66,13 +68,14 @@ func LastRun(env Env) (*Run, error) {
 
 // Refilled is how much space has come back since the last run: the
 // current size of items whose rule was deleted successfully last time.
+// Stale items never count: what went to the trash does not fill up again.
 func Refilled(last *Run, items []Item) int64 {
 	if last == nil {
 		return 0
 	}
 	deleted := map[string]bool{}
 	for _, r := range last.Results {
-		if r.Outcome == "ok" {
+		if r.Outcome == "ok" && r.ID != StaleID {
 			deleted[r.ID] = true
 		}
 	}

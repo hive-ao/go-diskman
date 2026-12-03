@@ -384,7 +384,7 @@ func TestDeleteItemsErrorResultIsPartial(t *testing.T) {
 	env := cleanup.Env{Home: home, TmpDir: home, ConfigDir: filepath.Join(home, "c"), StateDir: filepath.Join(home, "s")}
 	item := cleanup.Item{Rule: &cleanup.Rule{ID: "bad", Name: "bad", Provider: "fail"}, Status: cleanup.StatusReady}
 	var buf bytes.Buffer
-	run, err := deleteItems(&buf, []cleanup.Item{item}, env, map[string]cleanup.Provider{"fail": failingProvider{}}, false, true)
+	run, err := deleteItems(&buf, []cleanup.Item{item}, env, map[string]cleanup.Provider{"fail": failingProvider{}}, false, true, nil)
 	if buf.Len() != 0 {
 		t.Errorf("quiet mode wrote %q", buf.String())
 	}

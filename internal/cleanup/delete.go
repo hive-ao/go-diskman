@@ -20,8 +20,11 @@ type Result struct {
 	ID      string   `json:"id"`
 	Paths   []string `json:"paths"`
 	Freed   int64    `json:"freed"`
-	Outcome string   `json:"outcome"` // ok | skipped | error
+	Outcome string   `json:"outcome"` // ok | trashed | skipped | error
 	Reason  string   `json:"reason,omitempty"`
+	// Trashed is the size moved to the trash (outcome trashed). It is not
+	// part of Freed: the space comes back only when the trash is emptied.
+	Trashed int64 `json:"trashed,omitempty"`
 }
 
 // ManualSkipReason is why Delete leaves action: manual items alone.

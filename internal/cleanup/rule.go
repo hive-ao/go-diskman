@@ -164,6 +164,9 @@ type Env struct {
 	// link right after Delete removes it, so a caller can show progress
 	// within one item. Command and provider items do not report through it.
 	OnRemoved func(bytes int64)
+	// Trasher moves stale items to the trash; nil means the trash of this
+	// operating system. Tests replace it so the real trash is never touched.
+	Trasher Trasher
 }
 
 // DefaultEnv returns the Env for the current user, honoring

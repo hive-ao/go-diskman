@@ -25,6 +25,54 @@ func staleSection() *StaleSection {
 	}
 }
 
+func TestRenderResultTrashedSeparate(t *testing.T) {
+	results := []cleanup.Result{
+		{ID: "go-build-cache", Outcome: "ok", Freed: 3 << 20},
+		{ID: cleanup.StaleID, Paths: []string{"/h/Downloads/ubuntu.iso"}, Outcome: cleanup.OutcomeTrashed, Trashed: 4 << 30},
+		{ID: cleanup.StaleID, Paths: []string{"/h/Downloads/busy.img"}, Outcome: "skipped", Reason: "실행 중인 프로세스가 사용 중"},
+	}
+	for goos, hint := range map[string]string{
+		"darwin": "Finder에서 휴지통을 비워야 공간이 생김",
+		"linux":  "휴지통(~/.local/share/Trash)을 비워야 공간이 생김",
+	} {
+		var buf bytes.Buffer
+		writeCleanResults(&buf, results, goos)
+		out := buf.String()
+		for _, want := range []string{
+			"🎉 3.0MB 회수\n",
+			"휴지통으로 4.0GB 옮김 — " + hint,
+			"trashed ubuntu.iso", "skipped busy.img",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: output lacks %q:\n%s", goos, want, out)
+			}
+		}
+	}
+
+	// Only trashed items: nothing is reported as reclaimed.
+	var buf bytes.Buffer
+	writeCleanResults(&buf, results[1:2], "darwin")
+	if out := buf.String(); strings.Contains(out, "회수") || !strings.Contains(out, "휴지통으로 4.0GB 옮김") {
+		t.Errorf("trash-only output:\n%s", out)
+	}
+	// No trashed items: no trash line.
+	buf.Reset()
+	writeCleanResults(&buf, results[:1], "darwin")
+	if out := buf.String(); strings.Contains(out, "휴지통") || !strings.Contains(out, "🎉 3.0MB 회수") {
+		t.Errorf("delete-only output:\n%s", out)
+	}
+
+	raw, err := json.Marshal(results[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"outcome":"trashed"`, `"trashed":4294967296`, `"freed":0`, `"id":"stale"`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("result JSON %s lacks %s", raw, want)
+		}
+	}
+}
+
 func TestWriteCleanListStaleHuman(t *testing.T) {
 	var buf bytes.Buffer
 	if err := WriteCleanListStale(&buf, FormatHuman, cleanItems(), staleSection(), 0, nil, nil, "/h"); err != nil {

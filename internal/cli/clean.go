@@ -223,7 +223,7 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 	if opts.yes {
 		warnBlocked()
 		jsonOut := opts.format == "json"
-		run, err := deleteItems(out, items, env, providers, showProgress, jsonOut)
+		run, err := deleteItems(out, items, env, providers, showProgress, jsonOut, nil)
 		st.noticeVHDX(out, jsonOut)
 		if err == nil && jsonOut {
 			return cliutil.WriteOK(out, run, st.warnings)
@@ -242,13 +242,16 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 			st.warn(errOut, "규칙에 없는 로그·임시 파일 찾기가 시간 제한에 걸려 일부만 찾음")
 		}
 	}
-	// The stale group is listed only where nothing can be deleted: the
-	// preview and JSON outputs. The checklist does not carry it.
+	// The stale group is listed in the previews and offered in the checklist,
+	// where a chosen item goes to the trash. --only narrows to chosen rules,
+	// so it is left out; without the exclusions it is not searched at all.
 	interactive := isatty.IsTerminal(os.Stdout.Fd()) && isatty.IsTerminal(os.Stdin.Fd())
 	listOnly := st.agent || opts.dryRun || opts.format != "human" || !interactive
 	var stale *output.StaleSection
-	if listOnly && len(opts.only) == 0 && excludeErr == nil {
-		staleOpts, warning := resolveStale(sf, env)
+	var staleOpts *cleanup.StaleOptions
+	if len(opts.only) == 0 && excludeErr == nil {
+		var warning string
+		staleOpts, warning = resolveStale(sf, env)
 		if warning != "" {
 			st.warn(errOut, "경고: %s\n오래되고 큰 항목은 찾지 않습니다.", warning)
 		}
@@ -286,7 +289,7 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 		return nil
 	}
 
-	selected, ok, err := tui.Select(items, refilled, env.Home, output.UnruledSummary(unruled))
+	selected, ok, err := tui.Select(items, stale, refilled, env.Home, output.UnruledSummary(unruled))
 	if err != nil {
 		return err
 	}
@@ -296,7 +299,13 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 		output.WriteUnruled(out, unruled, env.Home)
 		return nil
 	}
-	_, err = deleteItems(out, selected, env, providers, showProgress, false)
+	var trash *staleTrash
+	if staleOpts != nil {
+		trash = &staleTrash{opts: *staleOpts, covered: items, gate: func() error {
+			return gateDelete(st.agent, st.cfg, stdinIsTerminal(), nil)
+		}}
+	}
+	_, err = deleteItems(out, selected, env, providers, showProgress, false, trash)
 	output.WriteManualCommands(out, items)
 	output.WriteUnruled(out, unruled, env.Home)
 	st.noticeVHDX(out, false)
@@ -440,15 +449,45 @@ func filterByID(items []cleanup.Item, ids []string) ([]cleanup.Item, error) {
 	return out, nil
 }
 
+// staleTrash is what moving stale items to the trash needs: the search they
+// were collected with and the gate that decides whether this invocation may
+// delete at all.
+type staleTrash struct {
+	opts    cleanup.StaleOptions
+	covered []cleanup.Item
+	gate    func() error
+}
+
+// move sends one stale item to the trash. Without a staleTrash, or when the
+// gate refuses, the item is skipped: there is no other way to remove it.
+func (s *staleTrash) move(it cleanup.Item, env cleanup.Env) cleanup.Result {
+	res := cleanup.Result{ID: it.Rule.ID, Paths: it.Paths, Outcome: "skipped", Reason: cleanup.StaleSkipReason}
+	if s == nil {
+		return res
+	}
+	if err := s.gate(); err != nil {
+		res.Reason = err.Error()
+		return res
+	}
+	return cleanup.TrashStale(it, s.opts, s.covered, env)
+}
+
 // deleteItems re-checks which items are in use right before deleting,
 // deletes the ready ones, prints the results and appends them to history.
+// Stale items are never deleted: trash moves them to the trash, and with a
+// nil trash they are skipped.
 // With showProgress a bar on stderr replaces the per-item "삭제 중" lines.
 // With quiet nothing is written to w (the caller emits the run as JSON).
 // A result with outcome error makes the returned error a partial one that
 // carries the run.
-func deleteItems(w io.Writer, items []cleanup.Item, env cleanup.Env, providers map[string]cleanup.Provider, showProgress, quiet bool) (cleanup.Run, error) {
+func deleteItems(w io.Writer, items []cleanup.Item, env cleanup.Env, providers map[string]cleanup.Provider, showProgress, quiet bool, trash *staleTrash) (cleanup.Run, error) {
 	openFiles, lsofErr := cleanup.OpenFiles(env.CommandTimeout)
 	cleanup.MarkInUse(items, openFiles, lsofErr)
+	for i := range items {
+		if items[i].Rule.Group == cleanup.GroupStale {
+			cleanup.MarkStaleInUse(items[i:i+1], openFiles, lsofErr)
+		}
+	}
 
 	bar := &deleteBar{}
 	for _, it := range items {
@@ -468,6 +507,13 @@ func deleteItems(w io.Writer, items []cleanup.Item, env cleanup.Env, providers m
 			res = cleanup.Result{ID: it.Rule.ID, Paths: it.Paths, Outcome: "skipped", Reason: cleanup.ManualSkipReason + " — 사람이 직접 실행: " + it.Command}
 		} else if it.Status != cleanup.StatusReady {
 			res = cleanup.Result{ID: it.Rule.ID, Paths: it.Paths, Outcome: "skipped", Reason: it.Note}
+		} else if it.Rule.Group == cleanup.GroupStale {
+			if !showProgress && !quiet {
+				fmt.Fprintf(w, "  휴지통으로 옮기는 중: %s ...\n", output.Printable(it.Rule.Name))
+			}
+			bar.begin(it)
+			res = trash.move(it, env)
+			bar.finish(it)
 		} else {
 			if !showProgress && !quiet {
 				fmt.Fprintf(w, "  삭제 중: %s ...\n", it.Rule.Name)
@@ -478,6 +524,7 @@ func deleteItems(w io.Writer, items []cleanup.Item, env cleanup.Env, providers m
 		}
 		run.Results = append(run.Results, res)
 		run.Total += res.Freed
+		run.Trashed += res.Trashed
 	}
 	line.Stop()
 

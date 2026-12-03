@@ -28,7 +28,8 @@ const (
 	StaleID = "stale"
 )
 
-// StaleSkipReason is why Delete leaves stale items alone.
+// StaleSkipReason is why Delete leaves stale items alone: they only ever go
+// to the trash, through TrashStale.
 const StaleSkipReason = "오래되고 큰 항목은 영구 삭제하지 않는다"
 
 // StaleOptions says where and how to look for stale items.
@@ -162,30 +163,14 @@ func staleRoots(paths []string, env Env, goos string) ([]string, error) {
 // are not entered. A directory that cannot be read makes everything above it
 // "not old", since a recent file may be hiding in it.
 //
-// The second result lists roots that were skipped, with the reason. Stale
-// items are for display: Delete refuses them.
+// The second result lists roots that were skipped, with the reason. Delete
+// refuses stale items; TrashStale moves one to the trash.
 func CollectStale(opts StaleOptions, covered []Item, env Env) ([]Item, []string) {
-	now := time.Now()
 	budget := env.CollectBudget
 	if budget <= 0 {
 		budget = DefaultCollectBudget
 	}
-	cov := map[string]bool{}
-	for _, it := range covered {
-		for _, p := range it.Paths {
-			cov[filepath.Clean(p)] = true
-			cov[realPath(p)] = true
-		}
-	}
-	w := &staleWalk{
-		cutoff:   now.Add(-opts.OlderThan),
-		min:      opts.MinSize,
-		deadline: now.Add(budget),
-		days:     int(opts.OlderThan / (24 * time.Hour)),
-		skip: func(p string) bool {
-			return cov[p] || env.Exclude.Match(p) || opts.Exclude.Match(p)
-		},
-	}
+	w, cov := newStaleWalk(opts, covered, env)
 
 	var items []Item
 	var warnings []string
@@ -221,6 +206,34 @@ func CollectStale(opts StaleOptions, covered []Item, env Env) ([]Item, []string)
 	return items, warnings
 }
 
+// newStaleWalk builds the walk that CollectStale and the re-judgement before
+// a trash move share, so both leave out the same paths: what the rules
+// matched (also returned, as a set of clean and real paths), clean.exclude
+// and stale.exclude.
+func newStaleWalk(opts StaleOptions, covered []Item, env Env) (*staleWalk, map[string]bool) {
+	now := time.Now()
+	budget := env.CollectBudget
+	if budget <= 0 {
+		budget = DefaultCollectBudget
+	}
+	cov := map[string]bool{}
+	for _, it := range covered {
+		for _, p := range it.Paths {
+			cov[filepath.Clean(p)] = true
+			cov[realPath(p)] = true
+		}
+	}
+	return &staleWalk{
+		cutoff:   now.Add(-opts.OlderThan),
+		min:      opts.MinSize,
+		deadline: now.Add(budget),
+		days:     int(opts.OlderThan / (24 * time.Hour)),
+		skip: func(p string) bool {
+			return cov[p] || env.Exclude.Match(p) || opts.Exclude.Match(p)
+		},
+	}, cov
+}
+
 // staleAgg is what one subtree adds up to.
 type staleAgg struct {
 	size   int64
@@ -229,6 +242,8 @@ type staleAgg struct {
 	opaque bool
 	// skipped counts excluded or rule-covered entries left out below.
 	skipped int
+	// mounts counts mounted filesystems below, which the walk did not enter.
+	mounts int
 }
 
 func (a *staleAgg) add(b staleAgg) {
@@ -238,6 +253,7 @@ func (a *staleAgg) add(b staleAgg) {
 	}
 	a.opaque = a.opaque || b.opaque
 	a.skipped += b.skipped
+	a.mounts += b.mounts
 }
 
 type staleWalk struct {
@@ -282,6 +298,7 @@ func (w *staleWalk) dir(path string) (staleAgg, []Item) {
 		var below []Item
 		if info.IsDir() {
 			if dev, ok := statDev(info); diskusage.InMountTable(p) || (ok && w.haveDev && dev != w.dev) {
+				agg.mounts++
 				continue
 			}
 			sub, below = w.dir(p)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -88,8 +89,8 @@ type StaleInfo struct {
 	ICloudWarning string `json:"icloud_warning,omitempty"`
 }
 
-// criteria renders the search thresholds, e.g. "180일 이상 · 500.0MB 이상".
-func (s *StaleSection) criteria() string {
+// Criteria renders the search thresholds, e.g. "180일 이상 · 500.0MB 이상".
+func (s *StaleSection) Criteria() string {
 	age := fmt.Sprintf("%d일", int(s.OlderThan/(24*time.Hour)))
 	if s.OlderThan%(24*time.Hour) != 0 {
 		age = s.OlderThan.String()
@@ -122,7 +123,7 @@ func writeStale(w io.Writer, s *StaleSection, home string) {
 	if s == nil || len(s.Items) == 0 {
 		return
 	}
-	fmt.Fprintf(w, "\n %s (%s)\n", GroupTitle(cleanup.GroupStale), s.criteria())
+	fmt.Fprintf(w, "\n %s (%s)\n", GroupTitle(cleanup.GroupStale), s.Criteria())
 	if s.ICloud != "" {
 		fmt.Fprintf(w, "  ⚠ %s\n", s.ICloud)
 	}
@@ -371,18 +372,50 @@ func WriteManualCommands(w io.Writer, items []cleanup.Item) {
 	}
 }
 
-// WriteCleanResults renders what a deletion did, one line per item.
+// WriteCleanResults renders what a deletion did, one line per item. What
+// went to the trash is summed apart from the reclaimed space, with a hint
+// that the trash must be emptied before the space comes back.
 func WriteCleanResults(w io.Writer, results []cleanup.Result) {
-	var total int64
+	writeCleanResults(w, results, runtime.GOOS)
+}
+
+func writeCleanResults(w io.Writer, results []cleanup.Result, goos string) {
+	var total, trashed int64
+	deleted := 0
 	for _, r := range results {
+		name, size := r.ID, r.Freed
+		if r.ID == cleanup.StaleID {
+			// Every stale item shares one ID; the name tells them apart.
+			if len(r.Paths) > 0 {
+				name = Printable(filepath.Base(r.Paths[0]))
+			}
+			size = r.Trashed
+		} else {
+			deleted++
+		}
 		total += r.Freed
-		line := fmt.Sprintf("  %-7s %-30s %10s", r.Outcome, r.ID, FormatSize(r.Freed))
+		trashed += r.Trashed
+		line := fmt.Sprintf("  %-7s %-30s %10s", r.Outcome, name, FormatSize(size))
 		if r.Reason != "" {
 			line += "   " + r.Reason
 		}
 		fmt.Fprintln(w, line)
 	}
-	fmt.Fprintf(w, "🎉 %s 회수\n", FormatSize(total))
+	if deleted > 0 || trashed == 0 {
+		fmt.Fprintf(w, "🎉 %s 회수\n", FormatSize(total))
+	}
+	if trashed > 0 {
+		fmt.Fprintf(w, "🗑  휴지통으로 %s 옮김 — %s\n", FormatSize(trashed), TrashHint(goos))
+	}
+}
+
+// TrashHint says how to get the space of trashed items back on goos
+// (a runtime.GOOS value).
+func TrashHint(goos string) string {
+	if goos == "darwin" {
+		return "Finder에서 휴지통을 비워야 공간이 생김"
+	}
+	return "휴지통(~/.local/share/Trash)을 비워야 공간이 생김"
 }
 
 // WriteRules lists the merged rule catalog with each rule's source.
