@@ -11,7 +11,7 @@ diskman은 사람이 터미널에서 쓰는 도구로 출발했다. 이제 AI(Cl
 |---|---|---|
 | 조회 | 디스크 트리, 볼륨, clean 후보·규칙·discover, 메모리 현황·프로세스 | |
 | 종료 | 프로세스 종료(`mem kill`) — 공용 허용 목록(`~/.config/hive-cli/allow.yaml`)에 `mem kill`이 있을 때만. 대상 PID 보호 목록은 없고 OS 권한이 한계 | 허용 목록에 없을 때의 `mem kill` |
-| 삭제 | | `clean`의 모든 삭제 (safe·review·stale·command·provider) |
+| 삭제 | | `clean`의 모든 삭제 (safe·review·stale·command·provider, stale 휴지통 이동 포함) |
 
 ## 목표
 

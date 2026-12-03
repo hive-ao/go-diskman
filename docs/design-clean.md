@@ -30,7 +30,7 @@
 - 규칙 없이 추측으로 분류하지 않는다. 처음 보는 디렉토리를 휴리스틱으로 safe/review에 넣지 않는다.
   stale 그룹은 분류가 아니다 — "지워도 된다"고 판단하지 않고 날짜·크기라는 사실만 보여 주며, 판단은 사람이 한다.
 - 홈 전체의 로그·임시 파일을 이름만 보고 지울 후보로 올리지 않는다(「로그·임시 파일」). 찾아서 보고하는 것까지만 한다.
-- 휴지통으로 옮기지 않는다. 캐시를 휴지통에 넣으면 공간이 회수되지 않는다. 영구 삭제다.
+- 캐시(safe·review)는 휴지통으로 옮기지 않는다 — 공간이 회수되지 않는다. 영구 삭제다. **stale만 휴지통**으로 옮긴다(「오래되고 큰 항목」 › 「휴지통 이동」).
 - `sudo`/root 권한이 필요한 영역은 **지우지 않는다** — 크기와 사람이 칠 명령만 보인다(`action: manual`, 아래 「사람 명령 항목」).
   diskman은 여전히 root로 돌지 않고 시스템 영역을 지우지 않는다. macOS의 sudo 영역(`/Library/Caches`·시스템 로그)은 아직 넣지 않았다.
 - Linux(WSL)는 [design-wsl.md](design-wsl.md) 「정리 규칙」이 소유한다 — 기본 규칙은 OS별 파일, `os`가 비면 실행 OS.
@@ -170,7 +170,8 @@ diskman clean --yes --only go-build-cache --format json        # 비대화형 �
 
 ### 설정
 
-`$XDG_CONFIG_HOME/diskman/config.yaml` (없으면 `~/.config/diskman/config.yaml`). 규칙 파일(`rules.yaml`)과
+`$XDG_CONFIG_HOME/diskman/config.yaml` (없으면 `~/.config/diskman/config.yaml`)의 `stale:` 절 — `agent:`·`clean:` 절과 같은 파일이고
+`internal/config`가 읽는다(키·형식 검증). 등록 불가 경로 판정은 안전장치라 `internal/cleanup`이 한다. 규칙 파일(`rules.yaml`)과
 별도 파일이다 — 규칙 파일은 규칙의 목록이고, 이 파일은 동작 설정이다. 파일이 없으면 아래 기본값.
 
 ```yaml
@@ -231,7 +232,7 @@ stale:
 - safe·review 아래 세 번째 그룹. 모든 항목이 **선택 해제** 상태로 시작한다. `a`(그룹 전체 선택)는 이 그룹에서
   동작하지 않는다 — 하나씩 고른다. (내 결정)
 - 크기순 정렬, 마지막 수정일 표시. 커서 항목은 경과 일수와 위 안내문을 보여 준다.
-- 삭제는 `action: remove`(경로 자체를 지움)와 같다.
+- 삭제는 **휴지통 이동**이다(아래 「휴지통 이동」). 영구 삭제 칸·플래그는 없다. 안내·확인 문구도 「휴지통으로 옮김」.
 - **`--yes`·`--only`로 지울 수 없다.** `--only stale`·경로 지정 같은 비대화형 경로를 만들지 않는다.
 - `--dry-run`·`--format json`에는 나온다. JSON 항목의 `group`은 `"stale"`, `id`는 `"stale"`, 추가 필드 `newest`(RFC3339).
 - 사용 중 판정(lsof)은 safe/review와 똑같이 적용한다. 단 `lsof`를 실행할 수 없으면 stale 항목은 **모두 사용 중**으로
@@ -244,6 +245,22 @@ stale:
   띄우고 건너뛴다.
 - 기록(`clean-history.jsonl`)에는 `id: "stale"`로 남긴다. 화면 첫 줄 "지난 정리 이후 +N"에는 **넣지 않는다** —
   다시 차오르는 캐시가 아니어서 의미가 없다.
+
+### 휴지통 이동 (사람 결정 2026-12-02)
+
+stale 항목은 사용자 원본이라 되돌릴 수 있게 **늘 휴지통으로 옮긴다**. safe·review·manual은 그대로 영구 삭제다.
+
+- **macOS**: `NSFileManager trashItemAtURL:resultingItemURL:error:`를 purego로 부른다(cgo·osascript·Finder 경유 없음).
+  OS가 볼륨별 `.Trashes`를 고르므로 다른 볼륨(`/Volumes/Develop/...`)도 그 볼륨 휴지통으로 가고 Finder 「되돌려 놓기」가 된다.
+- **Linux(WSL)**: freedesktop Trash 규약 — `$XDG_DATA_HOME/Trash`(기본 `~/.local/share/Trash`)의 `files/`로 rename하고
+  `info/<이름>.trashinfo`(`Path`·`DeletionDate`)를 쓴다. 이름이 겹치면 번호를 붙인다. 홈과 `st_dev`가 다른 항목은
+  「휴지통으로 옮길 수 없음(다른 장치)」으로 건너뛴다(볼륨별 `.Trash-<uid>`는 만들지 않는다).
+- **실패하면 영구 삭제로 대체하지 않는다** — 건너뛰고 이유를 낸다.
+- 안전장치(허용 루트·재판정·금지 경로·마운트 지점·`clean.exclude`·`gateDelete`)는 휴지통 이동 직전에도 똑같이 통과해야 한다.
+- **결과**: outcome `"trashed"`(새 값), 옮긴 크기는 `trashed` 필드, `freed`는 0. 화면은 「회수」에 넣지 않고 따로
+  「휴지통으로 N 옮김」, 끝 요약에 macOS 「Finder에서 휴지통을 비워야 공간이 생김」·Linux 「휴지통(~/.local/share/Trash)을 비워야
+  공간이 생김」. 기록도 같은 outcome.
+- 기본 규칙 `trash`(휴지통 비우기)는 그대로 `~/.Trash`만 — 다른 볼륨 휴지통으로 넓히지 않는다.
 
 ## 로그·임시 파일 (files 규칙과 확장된 discover)
 
@@ -532,7 +549,7 @@ internal/progress/       후보 찾기 스피너·삭제 진행 바 (stderr)
 - 명령 이름 `diskman clean`. 루트 명령은 지금처럼 경로를 받아 스캔한다. 이름이 `clean`인 디렉토리를
   스캔하려면 `diskman ./clean`.
 - 체크리스트 UI는 `charmbracelet/bubbletea` v1 + `bubbles`. 규칙 파일은 YAML(`gopkg.in/yaml.v3`).
-- 영구 삭제(휴지통 아님). 삭제 직전 `y/N` 확인 1회. `--yes`는 `--only`와 함께일 때만 허용
+- 영구 삭제(휴지통 아님) — stale만 예외로 휴지통 이동(사람 결정 2026-12-02). 삭제 직전 `y/N` 확인 1회. `--yes`는 `--only`와 함께일 때만 허용
   (모든 safe를 무심코 지우는 비대화형 실행 방지). `--yes`는 `--dry-run`·`--format`과 함께 쓸 수 없다.
 - 사용자 목록이 같은 `id`의 기본 규칙을 통째로 덮는다.
 - stale 기본값: 경로 `~/Downloads`·`~/Desktop`·`~/Documents`, 180일, 500MB, 제외 없음. 설정 파일

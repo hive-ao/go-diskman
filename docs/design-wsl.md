@@ -57,6 +57,9 @@ WSL2 디스크는 Windows에서 `ext4.vhdx` 파일 하나다. 안에서 지워�
   tmp-old는 review로 둔다 — WSL의 /tmp에는 다른 도구의 스크래치 상태 폴더도 있다. thumbnails·snap 옛 리비전·프로젝트별 node_modules/build/target은 넣지 않는다(GUI 썸네일 거의 없음, 경로를 사람이 고르는 일).
   sudo 영역은 지우지 않고 「시스템 영역」 표로 크기·명령만 보인다.
 - 안전장치: 허용 루트는 `$HOME`과 `Env.TmpDir`(Linux `/tmp`) — 이미 `DefaultEnv`가 `/private/tmp`가 없으면 `/tmp`를 쓴다. 금지 경로의 `~/Library…`는 Linux에서 무의미하지만 그대로 둔다.
+- stale(오래되고 큰 항목): 휴지통 이동은 freedesktop 규약, 홈과 다른 장치(`/mnt/c` 등)는 건너뜀([design-clean.md](design-clean.md) 「휴지통 이동」).
+  등록 불가 경로에 Linux 것을 더한다 — `/`, `/bin`·`/boot`·`/dev`·`/etc`·`/lib*`·`/proc`·`/run`·`/sbin`·`/srv`·`/sys`·`/usr`·`/var`·`/opt`·`/snap`과
+  그 아래, `/home` 자체, `$HOME` 자체, `~/.config`·`~/.local`·`~/.cache`와 그 아래, `/mnt` 자체와 `/mnt/<드라이브>` 루트. iCloud 감지는 없다.
 - 쓰는 중 표시: Linux는 `lsof` 대신 `/proc/<pid>/fd`의 링크를 읽는다(내 uid 프로세스만). WSL 배포판에 `lsof`가 없는 경우가 흔하고, `/proc`는 늘 있다.
   읽기 실패는 지금 `lsof` 실패와 같게 다룬다(사용 중 쪽).
 
