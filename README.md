@@ -70,7 +70,13 @@ diskman clean --yes --only go-build-cache --format json   # 삭제 결과를 JSO
 | `--rules` | 병합된 규칙 목록 |
 | `--discover` | 규칙에 없는 큰 캐시·로그·임시 파일 후보 전체 |
 
-- 삭제는 휴지통이 아니라 **영구 삭제**다. 지우기 전에 한 번 더 확인한다.
+- 삭제는 휴지통이 아니라 **영구 삭제**다. 지우기 전에 한 번 더 확인한다. 예외는 아래 「오래되고 큰 항목」뿐이다.
+- 오래되고 큰 항목(stale): `config.yaml`의 `stale.paths`(기본 `~/Downloads`·`~/Desktop`·`~/Documents`) 아래에서 하위 전체가
+  `older_than`(기본 180일)보다 오래되고 `min_size`(기본 500MB) 이상인 것을 체크리스트 세 번째 그룹에 보여 준다. 규칙이 아니라
+  사용자 원본이므로 모두 해제 상태로 시작하고(`a` 안 됨) 하나씩 고르며, **휴지통으로 옮긴다**(macOS는 Finder 「되돌려 놓기」 가능,
+  WSL은 `~/.local/share/Trash`). 휴지통을 비워야 공간이 생긴다. `--yes`·`--only`로는 옮길 수 없다. 이번 실행만 바꾸려면
+  `--stale-path <경로>`(반복)·`--stale-days <일>`·`--stale-min <크기>`, 끄려면 `--no-stale`. 볼륨 루트·홈 상위는 등록할 수 없고,
+  iCloud 동기화 폴더면 그룹 머리에 경고가 뜬다. 상세는 [docs/design-clean.md](docs/design-clean.md) 「오래되고 큰 항목」.
 - 실행 중인 프로세스가 파일을 열고 있는 항목은 선택할 수 없다.
 - 규칙 추가: 이 맥에서만 쓸 규칙은 `~/.config/diskman/rules.yaml`, 검증된 규칙은
   `internal/cleanup/rules/default.yaml`(빌드 시 포함). 형식은 [docs/design-clean.md](docs/design-clean.md).

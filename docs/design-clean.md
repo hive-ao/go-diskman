@@ -261,9 +261,16 @@ stale 항목은 사용자 원본이라 되돌릴 수 있게 **늘 휴지통으�
 - **macOS**: `NSFileManager trashItemAtURL:resultingItemURL:error:`를 purego로 부른다(cgo·osascript·Finder 경유 없음).
   OS가 볼륨별 `.Trashes`를 고르므로 다른 볼륨(`/Volumes/Develop/...`)도 그 볼륨 휴지통으로 가고 Finder 「되돌려 놓기」가 된다.
 - **Linux(WSL)**: freedesktop Trash 규약 — `$XDG_DATA_HOME/Trash`(기본 `~/.local/share/Trash`)의 `files/`로 rename하고
-  `info/<이름>.trashinfo`(`Path`·`DeletionDate`)를 쓴다. 이름이 겹치면 번호를 붙인다. 홈과 `st_dev`가 다른 항목은
-  「휴지통으로 옮길 수 없음(다른 장치)」으로 건너뛴다(볼륨별 `.Trash-<uid>`는 만들지 않는다).
+  `info/<이름>.trashinfo`(`Path`·`DeletionDate`)를 쓴다. 이름이 겹치면 `<이름>.2`, `.3`…을 붙인다. 장치 비교는 홈이 아니라
+  휴지통 폴더(없으면 가장 가까운 기존 상위)와 한다 — rename이 되는지가 기준이다. 다른 장치면
+  「휴지통으로 옮길 수 없음(다른 장치)」으로 건너뛴다(skipped, 볼륨별 `.Trash-<uid>`는 만들지 않는다). 그 밖의 이동 실패는 error.
 - **실패하면 영구 삭제로 대체하지 않는다** — 건너뛰고 이유를 낸다.
+- 항목 **안에 마운트된 볼륨**이 있으면 옮기지 않는다(「안에 마운트된 볼륨이 있어 옮기지 않음」).
+- stale은 `--yes`로 지울 수 없으므로 `--format json` 삭제 결과 봉투가 나오는 CLI 경로가 없다. 결과 구조체(Result·Run)의
+  `outcome`·`trashed` 필드와 `clean-history.jsonl`이 기계가 읽는 결과다.
+- 결과 줄에서 stale은 id(모두 `stale`) 대신 항목 이름을 보인다. 휴지통 이동만 한 실행은 「회수」 줄을 내지 않는다.
+- 맥 실측(2026-12-03): 볼륨 루트(`/Volumes/Develop`)를 `--stale-path`로 주면 「등록할 수 없는 경로 (마운트 지점(볼륨 루트))」로
+  거부. iCloud Drive 폴더가 없는 맥에서 `~/Documents`는 경고 없음(감지 규칙대로). iCloud 사용 맥의 경고·`trashItemAtURL` 실호출은 미확인.
 - **제외·규칙 경로를 품은 후보는 옮기지 않는다**(계획자 결정 2026-12-03) — `clean.exclude`·stale `exclude`·safe/review 매칭 경로를
   하위에 품은 stale 후보(예: `~/go/pkg` 아래 `go-mod-cache`)는 통째로 옮기면 제외분이 함께 가므로 선택할 수 없게 표시하고
   삭제 직전에도 「제외·규칙 경로를 품어 휴지통으로 옮길 수 없음」으로 건너뛴다. 남은 부분만 골라 옮기는 기능은 두지 않는다.
