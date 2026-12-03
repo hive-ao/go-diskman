@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -149,4 +151,135 @@ func loadSection(dir, name string, into any) (found bool, err error) {
 		return false, fmt.Errorf("%s의 %s 절 오류: %w", path, name, err)
 	}
 	return true, nil
+}
+
+// Stale holds the settings of the "old and large" group of `diskman clean`
+// (docs/design-clean.md 「오래되고 큰 항목」).
+//
+//	stale:
+//	  enabled: true                                 # false: do not look for stale items
+//	  paths: [~/Downloads, ~/Desktop, ~/Documents]  # where to look; replaces the default list
+//	  older_than: 180d                              # newest mtime below the item is older than this
+//	  min_size: 500MB                               # actual disk usage at least this; KB MB GB TB (1024)
+//	  exclude: []                                   # names or path globs, same syntax as clean.exclude
+type Stale struct {
+	Enabled bool
+	// Paths are kept as written ("~/Downloads"); cleanup.StaleRoots expands
+	// "~" and decides which paths may be registered at all.
+	Paths     []string
+	OlderThan time.Duration
+	MinSize   int64
+	// Exclude lists glob patterns; their syntax is validated by cleanup.NewExcluder.
+	Exclude []string
+}
+
+// DefaultStale is what LoadStale returns when the file or the section is missing.
+func DefaultStale() Stale {
+	return Stale{
+		Enabled:   true,
+		Paths:     []string{"~/Downloads", "~/Desktop", "~/Documents"},
+		OlderThan: 180 * 24 * time.Hour,
+		MinSize:   500 << 20,
+	}
+}
+
+// LoadStale reads the stale section of dir/config.yaml. A missing file or
+// section yields DefaultStale. The section is read strictly: an unknown key,
+// a malformed age or size, or a path that is not absolute returns an error
+// and a disabled Stale, so the caller skips the stale group instead of
+// scanning a range a typo widened.
+func LoadStale(dir string) (Stale, error) {
+	raw := struct {
+		Enabled   *bool     `yaml:"enabled"`
+		Paths     *[]string `yaml:"paths"`
+		OlderThan *string   `yaml:"older_than"`
+		MinSize   *string   `yaml:"min_size"`
+		Exclude   []string  `yaml:"exclude"`
+	}{}
+	if _, err := loadSection(dir, "stale", &raw); err != nil {
+		return Stale{}, err
+	}
+	fail := func(err error) (Stale, error) {
+		return Stale{}, fmt.Errorf("%s의 stale 절 오류: %w", filepath.Join(dir, FileName), err)
+	}
+	out := DefaultStale()
+	out.Exclude = raw.Exclude
+	if raw.Enabled != nil {
+		out.Enabled = *raw.Enabled
+	}
+	if raw.Paths != nil {
+		out.Paths = nil
+		for _, p := range *raw.Paths {
+			if err := checkStalePath(p); err != nil {
+				return fail(err)
+			}
+			out.Paths = append(out.Paths, p)
+		}
+	}
+	if raw.OlderThan != nil {
+		d, err := ParseAge(*raw.OlderThan)
+		if err != nil {
+			return fail(fmt.Errorf("older_than: %w", err))
+		}
+		out.OlderThan = d
+	}
+	if raw.MinSize != nil {
+		n, err := ParseSize(*raw.MinSize)
+		if err != nil {
+			return fail(fmt.Errorf("min_size: %w", err))
+		}
+		out.MinSize = n
+	}
+	return out, nil
+}
+
+// checkStalePath accepts an absolute path or one starting with "~"; globs
+// are not a path here.
+func checkStalePath(p string) error {
+	switch {
+	case strings.TrimSpace(p) == "" || p != strings.TrimSpace(p):
+		return fmt.Errorf("paths: 빈 경로 또는 앞뒤 공백: %q", p)
+	case strings.ContainsAny(p, "*?"):
+		return fmt.Errorf("paths: glob은 쓸 수 없음: %q", p)
+	case p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, "/"):
+		return nil
+	}
+	return fmt.Errorf("paths: /나 ~로 시작해야 함: %q", p)
+}
+
+// ParseAge parses an age such as "180d", "12h" or "0d". It must not be negative.
+func ParseAge(s string) (time.Duration, error) {
+	var d time.Duration
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		n, err := strconv.Atoi(days)
+		if err != nil {
+			return 0, fmt.Errorf("잘못된 기간: %q (예: 180d)", s)
+		}
+		d = time.Duration(n) * 24 * time.Hour
+	} else {
+		v, err := time.ParseDuration(s)
+		if err != nil {
+			return 0, fmt.Errorf("잘못된 기간: %q (예: 180d)", s)
+		}
+		d = v
+	}
+	if d < 0 {
+		return 0, fmt.Errorf("잘못된 기간: %q (0 이상이어야 함)", s)
+	}
+	return d, nil
+}
+
+var sizeUnits = map[string]float64{"": 1, "B": 1, "KB": 1 << 10, "MB": 1 << 20, "GB": 1 << 30, "TB": 1 << 40}
+
+// ParseSize parses a size such as "500MB", "1.5GB" or "4096" into bytes.
+// Units are B, KB, MB, GB and TB on a 1024 base, in any letter case.
+func ParseSize(s string) (int64, error) {
+	t := strings.ToUpper(strings.TrimSpace(s))
+	i := strings.LastIndexAny(t, "0123456789.") + 1
+	unit, ok := sizeUnits[strings.TrimSpace(t[i:])]
+	n, err := strconv.ParseFloat(t[:i], 64)
+	if !ok || err != nil || n < 0 || n*unit >= 1<<62 {
+		return 0, fmt.Errorf("잘못된 크기: %q (예: 500MB, 단위 KB·MB·GB·TB)", s)
+	}
+	return int64(n * unit), nil
 }

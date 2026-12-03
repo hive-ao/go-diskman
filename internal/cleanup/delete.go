@@ -40,6 +40,13 @@ func Delete(item Item, env Env, providers map[string]Provider) Result {
 		return res
 	}
 
+	// Stale items are the user's own files: there is no permanent deletion
+	// for them, whatever path leads here.
+	if r.Group == GroupStale || r.Action == ActionTrash {
+		res.Outcome, res.Reason = "skipped", StaleSkipReason
+		return res
+	}
+
 	if r.Provider != "" {
 		p, ok := providers[r.Provider]
 		if !ok {

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/syakuis/go-diskman/internal/cleanup"
 )
@@ -20,6 +21,8 @@ func GroupTitle(g cleanup.Group) string {
 		return "지워도 되는 것"
 	case cleanup.GroupManual:
 		return "사람이 직접 칠 명령 (sudo 영역 — diskman은 지우지 않음)"
+	case cleanup.GroupStale:
+		return "오래되고 큰 항목 — 규칙 없음, 직접 판단"
 	}
 	return "확인이 필요한 것"
 }
@@ -63,6 +66,74 @@ type CleanItem struct {
 	SizeUnknown bool `json:"size_unknown,omitempty"`
 	// NeedsManualReview marks items a person must judge (anything outside the safe group).
 	NeedsManualReview bool `json:"needs_manual_review,omitempty"`
+	// Newest is the most recent modification time of the item and everything
+	// below it, RFC 3339 (group stale only).
+	Newest string `json:"newest,omitempty"`
+}
+
+// StaleSection is the "old and large" group of the candidate list. Its items
+// are kept apart from the rule items: they are shown, never deleted with them.
+type StaleSection struct {
+	Items     []cleanup.Item
+	OlderThan time.Duration
+	MinSize   int64
+	// ICloud is the iCloud sync warning for the group head, or "".
+	ICloud string
+}
+
+// StaleInfo is the JSON summary of how the stale group was searched.
+type StaleInfo struct {
+	OlderThanDays int    `json:"older_than_days"`
+	MinSize       int64  `json:"min_size"`
+	ICloudWarning string `json:"icloud_warning,omitempty"`
+}
+
+// criteria renders the search thresholds, e.g. "180일 이상 · 500.0MB 이상".
+func (s *StaleSection) criteria() string {
+	age := fmt.Sprintf("%d일", int(s.OlderThan/(24*time.Hour)))
+	if s.OlderThan%(24*time.Hour) != 0 {
+		age = s.OlderThan.String()
+	}
+	return fmt.Sprintf("%s 이상 · %s 이상", age, FormatSize(s.MinSize))
+}
+
+// WithStale returns d with the stale items appended after the rule items
+// (group "stale", id "stale", kind "trash", newest set) and the search
+// summary filled in. A nil section returns d unchanged.
+func (d CleanListData) WithStale(s *StaleSection) CleanListData {
+	if s == nil {
+		return d
+	}
+	d.Stale = &StaleInfo{OlderThanDays: int(s.OlderThan / (24 * time.Hour)), MinSize: s.MinSize, ICloudWarning: s.ICloud}
+	for _, it := range s.Items {
+		d.Items = append(d.Items, CleanItem{
+			Kind: "trash", ID: it.Rule.ID, Name: it.Rule.Name, Group: it.Rule.Group, Paths: it.Paths,
+			Size: it.Size, Status: it.Status, Note: it.Note, Reason: it.Rule.Reason, Regen: it.Rule.Regen,
+			NeedsManualReview: true, Newest: it.Newest.Format(time.RFC3339),
+		})
+	}
+	return d
+}
+
+// writeStale prints the stale group: its thresholds, the iCloud warning and
+// one line per item with the date it was last modified. Nothing is printed
+// without items.
+func writeStale(w io.Writer, s *StaleSection, home string) {
+	if s == nil || len(s.Items) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "\n %s (%s)\n", GroupTitle(cleanup.GroupStale), s.criteria())
+	if s.ICloud != "" {
+		fmt.Fprintf(w, "  ⚠ %s\n", s.ICloud)
+	}
+	for _, it := range s.Items {
+		line := fmt.Sprintf("  %-28s %-60s %12s   %s", Printable(it.Rule.Name), Printable(it.Location(home)), ItemSize(it), it.Newest.Format("2006-01-02"))
+		if it.Note != "" {
+			line += "   " + it.Note
+		}
+		fmt.Fprintln(w, line)
+	}
+	fmt.Fprintln(w, "  마지막 수정일 기준(오래 안 연 것이 아니라 오래 안 바뀐 것). 무엇인지 diskman은 모른다 — 확인 후 판단하세요.")
 }
 
 // CleanListData is the JSON shape of the candidate list.
@@ -75,6 +146,8 @@ type CleanListData struct {
 	// BlockedDirs lists the directories that did not open within the time
 	// limit and were skipped (sorted, home as "~"). Absent when there are none.
 	BlockedDirs []string `json:"blocked_dirs,omitempty"`
+	// Stale says how the stale group was searched. Absent when it was not.
+	Stale *StaleInfo `json:"stale,omitempty"`
 }
 
 // blockedExamples is how many blocked directories BlockedSummary names.
@@ -164,10 +237,17 @@ func SortByGroup(items []cleanup.Item) []cleanup.Item {
 // refilled is the space that came back since the last cleanup; home
 // shortens paths to "~".
 func WriteCleanList(w io.Writer, format Format, items []cleanup.Item, refilled int64, unruled []cleanup.Discovered, blocked []string, home string) error {
+	return WriteCleanListStale(w, format, items, nil, refilled, unruled, blocked, home)
+}
+
+// WriteCleanListStale is WriteCleanList with the stale group shown after the
+// rule groups. Stale items are not part of the header total. A nil stale
+// section leaves the group out.
+func WriteCleanListStale(w io.Writer, format Format, items []cleanup.Item, stale *StaleSection, refilled int64, unruled []cleanup.Discovered, blocked []string, home string) error {
 	items = SortByGroup(items)
 	switch format {
 	case FormatJSON:
-		out := CleanList(items, refilled, unruled, BlockedDirs(blocked, home))
+		out := CleanList(items, refilled, unruled, BlockedDirs(blocked, home)).WithStale(stale)
 		enc := json.NewEncoder(w)
 		enc.SetEscapeHTML(false)
 		enc.SetIndent("", "  ")
@@ -193,6 +273,7 @@ func WriteCleanList(w io.Writer, format Format, items []cleanup.Item, refilled i
 			fmt.Fprintf(w, "      ↳ %s\n", it.Command)
 		}
 	}
+	writeStale(w, stale, home)
 	WriteUnruled(w, unruled, home)
 	return nil
 }

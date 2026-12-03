@@ -52,6 +52,10 @@ type Item struct {
 	SizeMin bool
 	// SizeUnknown means nothing could be measured (manual items only).
 	SizeUnknown bool
+	// Newest is the most recent mtime of the item and everything below it,
+	// as of the listing (stale items only). Moving a stale item to the trash
+	// must find the same value again, or the item was written to meanwhile.
+	Newest time.Time
 }
 
 // Provider handles rules whose targets cannot be described as paths, such

@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-03
+- clean: 오래되고 큰 항목(stale) 후보를 `--dry-run`·`--format json`·`--agent` 목록에 보인다(보기 전용 — 삭제 경로 없음). `config.yaml` `stale:` 절, `--stale-path`·`--stale-days`·`--stale-min`·`--no-stale`. 자세한 내용은 `changelog/20261203.md`.
+
 ## 2026-12-02
 - scan: APFS 복제(clone) 공유 블록을 묶음마다 1회만 세어 합계·숨은 공간에 반영, `공유 X`에 합침(JSON `sharedHardlink`·`sharedClone`). macOS 순회는 getattrlistbulk. 자세한 내용은 `changelog/20261202.md`.
 - volumes: 📊 줄에 APFS 볼륨 자체 사용량(`이 볼륨`)을 컨테이너 전체와 함께 보이고 볼륨(마운트)별로 따로 나눈다(JSON `volumes[].volumeUsed`). 자세한 내용은 `changelog/20261202.md`.

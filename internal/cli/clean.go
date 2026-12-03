@@ -31,6 +31,11 @@ type cleanOptions struct {
 	only     []string
 	rules    bool
 	discover bool
+
+	stalePaths []string
+	staleDays  int
+	staleMin   string
+	noStale    bool
 }
 
 func newCleanCmd(st *state) *cobra.Command {
@@ -54,6 +59,10 @@ func newCleanCmd(st *state) *cobra.Command {
 	cmd.Flags().StringSliceVar(&opts.only, "only", nil, "대상 규칙 ID (쉼표로 구분)")
 	cmd.Flags().BoolVar(&opts.rules, "rules", false, "병합된 규칙 목록과 출처 출력")
 	cmd.Flags().BoolVar(&opts.discover, "discover", false, "규칙에 없는 큰 캐시 디렉토리 나열 (읽기 전용)")
+	cmd.Flags().StringArrayVar(&opts.stalePaths, "stale-path", nil, "오래되고 큰 항목을 찾을 경로 (반복 가능, 이번 실행만 config.yaml의 stale.paths를 교체)")
+	cmd.Flags().IntVar(&opts.staleDays, "stale-days", 0, "오래되고 큰 항목의 기준 일수 (이번 실행만 stale.older_than을 교체)")
+	cmd.Flags().StringVar(&opts.staleMin, "stale-min", "", "오래되고 큰 항목의 최소 크기, 예: 500MB (이번 실행만 stale.min_size를 교체)")
+	cmd.Flags().BoolVar(&opts.noStale, "no-stale", false, "오래되고 큰 항목을 찾지 않음")
 	return cmd
 }
 
@@ -88,6 +97,11 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 	if opts.yes && (opts.dryRun || (opts.format != "human" && opts.format != "json")) {
 		return cliutil.Usage(errors.New("--yes는 --dry-run과 함께 쓸 수 없고, --format은 human|json만 됩니다"))
 	}
+	for _, id := range opts.only {
+		if strings.TrimSpace(id) == cleanup.StaleID {
+			return cliutil.Usage(errors.New("오래되고 큰 항목(stale)은 --only·--yes로 고르거나 지울 수 없습니다"))
+		}
+	}
 	if opts.yes {
 		if err := gateDelete(st.agent, st.cfg, stdinIsTerminal(), opts.only); err != nil {
 			return err
@@ -99,7 +113,14 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 	out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
 
 	env := cleanup.DefaultEnv()
-	if excludeErr := loadExclude(&env); excludeErr != nil {
+	// Flags naming a path that may not be registered end the run before
+	// anything is scanned.
+	sf, err := parseStaleFlags(cmd, opts, env)
+	if err != nil {
+		return err
+	}
+	excludeErr := loadExclude(&env)
+	if excludeErr != nil {
 		st.warn(errOut, "경고: %v\n제외 설정을 읽지 못해 삭제하지 않고 목록만 보여 줍니다.", excludeErr)
 		if opts.yes {
 			return excludeErr
@@ -221,6 +242,28 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 			st.warn(errOut, "규칙에 없는 로그·임시 파일 찾기가 시간 제한에 걸려 일부만 찾음")
 		}
 	}
+	// The stale group is listed only where nothing can be deleted: the
+	// preview and JSON outputs. The checklist does not carry it.
+	interactive := isatty.IsTerminal(os.Stdout.Fd()) && isatty.IsTerminal(os.Stdin.Fd())
+	listOnly := st.agent || opts.dryRun || opts.format != "human" || !interactive
+	var stale *output.StaleSection
+	if listOnly && len(opts.only) == 0 && excludeErr == nil {
+		staleOpts, warning := resolveStale(sf, env)
+		if warning != "" {
+			st.warn(errOut, "경고: %s\n오래되고 큰 항목은 찾지 않습니다.", warning)
+		}
+		if staleOpts != nil {
+			line := progress.Start(os.Stderr, showProgress, waitLine("오래되고 큰 항목 찾는 중"))
+			found, skippedRoots := cleanup.CollectStale(*staleOpts, items, env)
+			cleanup.MarkStaleInUse(found, openFiles, lsofErr)
+			line.Stop()
+			for _, s := range skippedRoots {
+				st.warn(errOut, "건너뜀: %s", s)
+			}
+			stale = &output.StaleSection{Items: found, OlderThan: staleOpts.OlderThan, MinSize: staleOpts.MinSize,
+				ICloud: cleanup.StaleICloudWarning(staleOpts.Roots, env)}
+		}
+	}
 	blocked := warnBlocked()
 
 	if st.agent {
@@ -228,12 +271,11 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 		return cliutil.WriteOK(out, struct {
 			output.CleanListData
 			HumanCommand string `json:"human_command"`
-		}{output.CleanList(items, refilled, unruled, output.BlockedDirs(blocked, env.Home)), humanDeleteCommand(safeReadyIDs(items))}, st.warnings)
+		}{output.CleanList(items, refilled, unruled, output.BlockedDirs(blocked, env.Home)).WithStale(stale), humanDeleteCommand(safeReadyIDs(items))}, st.warnings)
 	}
 
-	interactive := isatty.IsTerminal(os.Stdout.Fd()) && isatty.IsTerminal(os.Stdin.Fd())
-	if opts.dryRun || opts.format != "human" || !interactive {
-		if err := output.WriteCleanList(out, output.Format(opts.format), items, refilled, unruled, blocked, env.Home); err != nil {
+	if listOnly {
+		if err := output.WriteCleanListStale(out, output.Format(opts.format), items, stale, refilled, unruled, blocked, env.Home); err != nil {
 			return err
 		}
 		if output.Format(opts.format) == output.FormatJSON {
@@ -259,6 +301,90 @@ func cleanCommand(cmd *cobra.Command, opts cleanOptions, st *state) error {
 	output.WriteUnruled(out, unruled, env.Home)
 	st.noticeVHDX(out, false)
 	return err
+}
+
+// staleFlags are the --stale-* overrides for one run. A nil field keeps the
+// value from config.yaml.
+type staleFlags struct {
+	off       bool
+	roots     []string // nil: not given
+	olderThan *time.Duration
+	minSize   *int64
+}
+
+// parseStaleFlags validates the --stale-* flags. A malformed value or a path
+// that may not be registered is a usage error.
+func parseStaleFlags(cmd *cobra.Command, opts cleanOptions, env cleanup.Env) (staleFlags, error) {
+	f := staleFlags{off: opts.noStale}
+	if cmd.Flags().Changed("stale-days") {
+		if opts.staleDays < 0 {
+			return f, cliutil.Usage(errors.New("--stale-days는 0 이상이어야 합니다"))
+		}
+		d := time.Duration(opts.staleDays) * 24 * time.Hour
+		f.olderThan = &d
+	}
+	if cmd.Flags().Changed("stale-min") {
+		n, err := config.ParseSize(opts.staleMin)
+		if err != nil {
+			return f, cliutil.Usage(fmt.Errorf("--stale-min: %w", err))
+		}
+		f.minSize = &n
+	}
+	if len(opts.stalePaths) > 0 {
+		var paths []string
+		for _, p := range opts.stalePaths {
+			if p != "~" && !strings.HasPrefix(p, "~/") {
+				abs, err := filepath.Abs(p)
+				if err != nil {
+					return f, cliutil.Usage(fmt.Errorf("--stale-path %s: %w", p, err))
+				}
+				p = abs
+			}
+			paths = append(paths, p)
+		}
+		roots, err := cleanup.StaleRoots(paths, env)
+		if err != nil {
+			return f, cliutil.Usage(fmt.Errorf("--stale-path %w", err))
+		}
+		f.roots = roots
+	}
+	return f, nil
+}
+
+// resolveStale merges the stale section of config.yaml with the flags. It
+// returns nil when the stale group is not to be scanned; a non-empty warning
+// says the settings could not be used, which locks the stale group only.
+func resolveStale(f staleFlags, env cleanup.Env) (*cleanup.StaleOptions, string) {
+	if f.off {
+		return nil, ""
+	}
+	cfg, err := config.LoadStale(env.ConfigDir)
+	if err != nil {
+		return nil, err.Error()
+	}
+	if !cfg.Enabled {
+		return nil, ""
+	}
+	file := filepath.Join(env.ConfigDir, config.FileName)
+	exclude, err := cleanup.NewExcluder(cfg.Exclude, env.Home)
+	if err != nil {
+		return nil, fmt.Sprintf("%s의 stale.exclude: %v", file, err)
+	}
+	roots, err := cleanup.StaleRoots(cfg.Paths, env)
+	if err != nil {
+		return nil, fmt.Sprintf("%s의 stale.paths: %v", file, err)
+	}
+	out := &cleanup.StaleOptions{Roots: roots, OlderThan: cfg.OlderThan, MinSize: cfg.MinSize, Exclude: exclude}
+	if f.roots != nil {
+		out.Roots = f.roots
+	}
+	if f.olderThan != nil {
+		out.OlderThan = *f.olderThan
+	}
+	if f.minSize != nil {
+		out.MinSize = *f.minSize
+	}
+	return out, ""
 }
 
 // filterByID keeps items whose rule ID is in ids; an unknown ID is an error.
