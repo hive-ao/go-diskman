@@ -167,6 +167,9 @@ type Env struct {
 	// Trasher moves stale items to the trash; nil means the trash of this
 	// operating system. Tests replace it so the real trash is never touched.
 	Trasher Trasher
+	// Stale is the search the stale items of this run were collected with.
+	// Without it Delete skips stale items: they cannot be re-judged.
+	Stale *StaleScope
 }
 
 // DefaultEnv returns the Env for the current user, honoring

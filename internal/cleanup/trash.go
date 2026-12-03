@@ -136,7 +136,7 @@ func checkStale(path string, newest time.Time, opts StaleOptions, covered []Item
 	case agg.opaque:
 		return 0, errors.New("읽을 수 없는 폴더가 있어 다시 확인하지 못함")
 	case agg.skipped > 0:
-		return 0, errors.New("제외 설정이나 규칙 항목이 안에 있어 통째로 옮기지 않음")
+		return 0, errors.New(StaleHoldsExcluded)
 	case agg.mounts > 0:
 		return 0, errors.New("안에 마운트된 볼륨이 있어 옮기지 않음")
 	case !agg.newest.Equal(newest) || !agg.newest.Before(w.cutoff):

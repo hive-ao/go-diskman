@@ -469,7 +469,8 @@ func (s *staleTrash) move(it cleanup.Item, env cleanup.Env) cleanup.Result {
 		res.Reason = err.Error()
 		return res
 	}
-	return cleanup.TrashStale(it, s.opts, s.covered, env)
+	env.Stale = &cleanup.StaleScope{Options: s.opts, Covered: s.covered}
+	return cleanup.Delete(it, env, nil)
 }
 
 // deleteItems re-checks which items are in use right before deleting,

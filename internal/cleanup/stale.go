@@ -32,6 +32,18 @@ const (
 // to the trash, through TrashStale.
 const StaleSkipReason = "오래되고 큰 항목은 영구 삭제하지 않는다"
 
+// StaleHoldsExcluded is why a stale folder that holds excluded or
+// rule-covered paths is never moved to the trash.
+const StaleHoldsExcluded = "제외·규칙 경로를 품어 휴지통으로 옮길 수 없음"
+
+// StaleScope is the search stale items were collected with. Delete needs it
+// to re-judge an item right before it goes to the trash.
+type StaleScope struct {
+	Options StaleOptions
+	// Covered are the rule items of the same run.
+	Covered []Item
+}
+
 // StaleOptions says where and how to look for stale items.
 type StaleOptions struct {
 	// Roots are the registered paths as returned by StaleRoots.
@@ -339,7 +351,10 @@ func (w *staleWalk) item(path string, agg staleAgg) Item {
 		Status: StatusReady,
 	}
 	if agg.skipped > 0 {
-		it.Note = fmt.Sprintf("제외·규칙 항목 %d곳을 뺀 크기", agg.skipped)
+		// Moving the folder would take the excluded entries along, so it is
+		// listed but cannot be selected.
+		it.Status = StatusUnavailable
+		it.Note = fmt.Sprintf("%s (제외·규칙 항목 %d곳을 뺀 크기)", StaleHoldsExcluded, agg.skipped)
 	}
 	return it
 }

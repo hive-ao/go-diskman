@@ -75,6 +75,46 @@ func TestDeleteStaleUsesTrasher(t *testing.T) {
 	}
 }
 
+func TestDeleteTrashesStaleWithScope(t *testing.T) {
+	env, opts, items, trasher := staleFixture(t)
+	env.Stale = &StaleScope{Options: opts}
+	res := Delete(items["proj"], env, nil)
+	if res.Outcome != OutcomeTrashed || res.Trashed != items["proj"].Size || res.Freed != 0 {
+		t.Errorf("Delete = %+v, want trashed", res)
+	}
+	if len(trasher.calls) != 1 || trasher.calls[0] != items["proj"].Paths[0] {
+		t.Errorf("trashed %v", trasher.calls)
+	}
+	// Delete itself removes nothing of a stale item.
+	if !exists(filepath.Join(items["proj"].Paths[0], "data.bin")) {
+		t.Error("Delete removed files of a stale item")
+	}
+}
+
+func TestCollectStaleHoldingExcludedIsNotSelectable(t *testing.T) {
+	env := staleEnv(t)
+	root := filepath.Join(env.Home, "Downloads")
+	mkfile(t, filepath.Join(root, "proj", "data.bin"), 64*1024)
+	mkfile(t, filepath.Join(root, "proj", "keep", "mine.bin"), 64*1024)
+	mkfile(t, filepath.Join(root, "plain", "data.bin"), 64*1024)
+	old(t, root)
+	ex, err := NewExcluder([]string{"keep"}, env.Home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.Exclude = ex
+	items, _ := CollectStale(staleOpts(root), nil, env)
+	if len(items) != 2 {
+		t.Fatalf("items = %v", stalePaths(items))
+	}
+	for _, it := range items {
+		holds := filepath.Base(it.Paths[0]) == "proj"
+		if holds != (it.Status == StatusUnavailable) || holds != strings.Contains(it.Note, StaleHoldsExcluded) {
+			t.Errorf("%s: status %s note %q", it.Paths[0], it.Status, it.Note)
+		}
+	}
+}
+
 func TestDeleteStaleRejudgesNewest(t *testing.T) {
 	t.Run("written to since the listing", func(t *testing.T) {
 		env, opts, items, trasher := staleFixture(t)
@@ -164,12 +204,12 @@ func TestDeleteStaleGuards(t *testing.T) {
 			t.Fatal(err)
 		}
 		opts.Exclude = ex
-		wantSkipped(t, TrashStale(items["proj"], opts, nil, env), trasher, "통째로 옮기지 않음")
+		wantSkipped(t, TrashStale(items["proj"], opts, nil, env), trasher, "제외·규칙 경로를 품어 휴지통으로 옮길 수 없음")
 	})
 	t.Run("rule item inside the folder", func(t *testing.T) {
 		env, opts, items, trasher := staleFixture(t)
 		covered := []Item{{Rule: &Rule{ID: "r"}, Paths: []string{filepath.Join(items["proj"].Paths[0], "sub")}}}
-		wantSkipped(t, TrashStale(items["proj"], opts, covered, env), trasher, "통째로 옮기지 않음")
+		wantSkipped(t, TrashStale(items["proj"], opts, covered, env), trasher, "제외·규칙 경로를 품어 휴지통으로 옮길 수 없음")
 	})
 	t.Run("inside a rule item", func(t *testing.T) {
 		env, opts, items, trasher := staleFixture(t)

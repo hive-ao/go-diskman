@@ -33,7 +33,8 @@ const ManualSkipReason = "사람 명령 항목은 실행하지 않는다"
 // Delete deletes one item according to its rule. Each path is re-checked
 // with checkPath right before deletion. Freed is measured as the size
 // before minus the size after, except for provider items, where the
-// provider reports it.
+// provider reports it. A stale item is never deleted: with env.Stale set it
+// is moved to the trash by TrashStale, otherwise it is skipped.
 func Delete(item Item, env Env, providers map[string]Provider) Result {
 	r := item.Rule
 	res := Result{ID: r.ID, Paths: item.Paths}
@@ -44,10 +45,13 @@ func Delete(item Item, env Env, providers map[string]Provider) Result {
 	}
 
 	// Stale items are the user's own files: there is no permanent deletion
-	// for them, whatever path leads here.
+	// for them, whatever path leads here. They go to the trash or stay.
 	if r.Group == GroupStale || r.Action == ActionTrash {
-		res.Outcome, res.Reason = "skipped", StaleSkipReason
-		return res
+		if env.Stale == nil {
+			res.Outcome, res.Reason = "skipped", StaleSkipReason
+			return res
+		}
+		return TrashStale(item, env.Stale.Options, env.Stale.Covered, env)
 	}
 
 	if r.Provider != "" {
