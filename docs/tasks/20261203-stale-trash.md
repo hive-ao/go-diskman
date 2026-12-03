@@ -90,4 +90,4 @@
 - [x] ① 설정·수집·플래그 — 할일 `#ef97a339` · `808e39c` (맥 실기기 iCloud·볼륨 루트 판정은 ② 맥 실측 때 함께)
 - [x] ② 휴지통·TUI·결과 — 할일 `#321a87f7` · `dbeda4a`·`f50d05e` (Linux pty 실측 통과, 맥 볼륨 루트 거부·iCloud 없음 판정 확인)
 - [x] 문서 현행화 — 계획자 (README·design-clean 「휴지통 이동」)
-- [ ] 맥 대화형 휴지통 이동 실측(사람) — `~/.Trash` 도착·Finder 「되돌려 놓기」·끝 요약 문구. `trash_darwin.go`는 실행된 적 없음
+- [x] 맥 대화형 휴지통 이동 실측(사람, 2026-12-03 「했다」) — `~/diskman-stale-check/proj` 이동, `clean-history.jsonl`에 outcome `trashed`·204800B 기록. `trash_darwin.go` 실호출 확인

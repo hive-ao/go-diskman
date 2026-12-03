@@ -270,7 +270,8 @@ stale 항목은 사용자 원본이라 되돌릴 수 있게 **늘 휴지통으�
   `outcome`·`trashed` 필드와 `clean-history.jsonl`이 기계가 읽는 결과다.
 - 결과 줄에서 stale은 id(모두 `stale`) 대신 항목 이름을 보인다. 휴지통 이동만 한 실행은 「회수」 줄을 내지 않는다.
 - 맥 실측(2026-12-03): 볼륨 루트(`/Volumes/Develop`)를 `--stale-path`로 주면 「등록할 수 없는 경로 (마운트 지점(볼륨 루트))」로
-  거부. iCloud Drive 폴더가 없는 맥에서 `~/Documents`는 경고 없음(감지 규칙대로). iCloud 사용 맥의 경고·`trashItemAtURL` 실호출은 미확인.
+  거부. iCloud Drive 폴더가 없는 맥에서 `~/Documents`는 경고 없음(감지 규칙대로). 대화형 휴지통 이동은 사람이 실행해 `~/.Trash` 도착·Finder 「되돌려 놓기」를 확인(`trashItemAtURL` 실호출 통과).
+  iCloud 사용 맥의 경고는 미확인.
 - **제외·규칙 경로를 품은 후보는 옮기지 않는다**(계획자 결정 2026-12-03) — `clean.exclude`·stale `exclude`·safe/review 매칭 경로를
   하위에 품은 stale 후보(예: `~/go/pkg` 아래 `go-mod-cache`)는 통째로 옮기면 제외분이 함께 가므로 선택할 수 없게 표시하고
   삭제 직전에도 「제외·규칙 경로를 품어 휴지통으로 옮길 수 없음」으로 건너뛴다. 남은 부분만 골라 옮기는 기능은 두지 않는다.
