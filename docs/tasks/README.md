@@ -18,6 +18,7 @@
 ## 화면
 
 - [ ] 처리 중 진행 표시 — 스캔 스피너·clean 삭제 바 ([20261103-progress.md](20261103-progress.md)) — 터미널 확인 남음
+- [ ] `-i` 스캔 저장본 — r·R·--rescan (`#820d6647`, [20261204-browse-snapshot.md](20261204-browse-snapshot.md)) — 설계: [design.md](../design.md) 「스캔 저장본」
 
 ## 허용 목록·MCP
 
