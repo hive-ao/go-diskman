@@ -32,7 +32,14 @@ diskman                              # 현재 디렉토리 분석
 diskman ~/Library ~/workspace        # 여러 경로 동시 분석
 diskman --depth 2 --top 5 ~/Library  # 얕게, 레벨당 5개만
 diskman --format json .              # JSON 출력
+diskman -i ~ /Volumes/Develop/workspace   # 대화형 탐색 — 폴더를 드나들며 보고, 담은 것을 휴지통으로
 ```
+
+`-i`(대화형 탐색) 키: `↑↓`/`j k` 이동 · `enter`/`→`/`l` 들어가기 · `←`/`backspace`/`h` 위로 · `space` 담기·빼기 · `c` 모아 둔 것 ·
+`t` 휴지통으로(확인 `y`) · `q` 끝. 모든 폴더와 폴더마다 큰 파일 `--top`개(`0`이면 전부)를 보여 주며 `--depth`·`--threshold`는 쓰지 않는다.
+경로를 여럿 주면 「스캔한 경로」 목록에서 시작한다. 옮기는 것은 늘 **휴지통**이고(영구 삭제 없음), `~/Documents`처럼 금지된 폴더
+자체나 제외 설정에 걸리는 것은 담을 수 없다. 터미널에서만 실행하며 `--agent`·`--format json`과는 함께 쓸 수 없다.
+상세는 [docs/design.md](docs/design.md) 「대화형 탐색」·[docs/design-clean.md](docs/design-clean.md) 「대화형 탐색에서 휴지통으로」.
 
 `~/.local/bin`이 `PATH`에 없으면 셸 설정(`~/.zshrc` 등)에 추가한다.
 

@@ -27,14 +27,14 @@ internal/diskusage/   디렉토리 크기 계산, 볼륨(df) 조회, 임계치 �
 internal/cleanup/     clean 규칙 로드·후보 수집·안전장치·삭제·기록 (도메인), rules/default.yaml(darwin)·linux.yaml 기본 규칙
 internal/memusage/    시스템·프로세스 메모리 조회, 앱 묶음, 프로세스 종료·기록 (도메인, macOS는 purego)
 internal/output/      human(트리)/json 렌더러, clean·mem 렌더러
-internal/tui/         clean 체크리스트 화면 (bubbletea)
+internal/tui/         clean 체크리스트 화면·-i 대화형 탐색 화면 (bubbletea)
 internal/progress/    처리 중 stderr 한 줄 표시(스캔 스피너·삭제 진행 바)
 internal/cli/         Cobra 커맨드 트리, cliutil/ 에이전트 응답 봉투·종료 코드
 internal/config/      config.yaml 설정(agent 절) 로드
 internal/platform/    실행 환경 판별(WSL·WSL2·배포판 이름) — cli만 부른다
 ```
 
-의존 방향: `cli → diskusage, cleanup, memusage, output, tui, progress, config, platform, cliutil` / `tui → cleanup, output` / `progress → output` / `output → diskusage, cleanup, memusage` /
+의존 방향: `cli → diskusage, cleanup, memusage, output, tui, progress, config, platform, cliutil` / `tui → cleanup, diskusage, output` / `progress → output` / `output → diskusage, cleanup, memusage` /
 `cleanup → diskusage`. 역방향 의존 금지. `cleanup`은 화면을 모른다.
 
 ## 지켜야 할 규칙

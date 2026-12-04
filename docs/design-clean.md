@@ -281,6 +281,29 @@ stale 항목은 사용자 원본이라 되돌릴 수 있게 **늘 휴지통으�
   공간이 생김」. 기록도 같은 outcome.
 - 기본 규칙 `trash`(휴지통 비우기)는 그대로 `~/.Trash`만 — 다른 볼륨 휴지통으로 넓히지 않는다.
 
+## 대화형 탐색에서 휴지통으로 (`diskman -i`)
+
+`diskman -i`(화면은 [design.md](design.md) 「대화형 탐색」)에서 `space`로 담은 것을 `t`로 휴지통에 옮기는 두 번째 삭제 경로다.
+규칙이 아니라 사람이 보고 고른 것이므로 stale처럼 **휴지통 이동만** 한다. 코드는 `cleanup.BrowseBlocked`·`TrashBrowse`·`checkBrowse`,
+`cli/browse.go`의 `trashPicked`.
+
+- **담을 수 있는 범위**(`BrowseBlocked`, 행을 표시할 때 부른다 — 하위 순회 없이 싸게): 심볼릭 링크가 아니고 파일·폴더이며,
+  `checkPath`(허용 루트·금지 경로·마운트 지점) ∧ stale 「등록할 수 없는 경로」(`staleForbidden` — 루트·홈 자체·홈 상위·마운트 지점·
+  macOS `~/Library` 아래·Linux `~/.config`·`~/.local`·`~/.cache` 아래·시스템 최상위 폴더·`/Volumes`·`/mnt` 직속) ∧
+  `clean.exclude`·`stale.exclude` 비해당. 결과적으로 `~/Documents`·`~/Desktop`·`~/Downloads` **자체는 담을 수 없고**(금지 경로) 그 아래는 담을 수 있다.
+  macOS `/private/tmp`는 `checkPath`는 허용하지만 `staleForbidden`(`/private`)이 막는다.
+- **옮기기 직전 재확인**(`checkBrowse`): 같은 판정을 다시 하고, 폴더면 하위를 한 번 더 걷는다(stale 순회를 나이·크기 기준 없이 재사용).
+  제외 경로를 품으면 「제외 경로를 품어 휴지통으로 옮길 수 없음」, 마운트된 볼륨을 품으면 「안에 마운트된 볼륨이 있어 옮기지 않음」,
+  읽을 수 없는 폴더가 있거나 시간 제한에 걸리면 「다시 확인하지 못함」으로 거부한다. 옮길 크기는 이 순회에서 다시 잰 값이다.
+- **설정을 못 읽으면 전부 거부**: `clean.exclude`나 `stale.exclude`를 읽지 못하면 모든 행이 「제외 설정을 읽지 못함」이고 `t`도 거부한다.
+- **넣지 않은 판정**: 규칙 경로(safe/review가 덮는 곳, stale의 covered)와 사용 중(lsof) 판정은 하지 않는다. 이 화면은 규칙 수집을
+  돌리지 않고, 옮기는 곳이 휴지통이라 되돌릴 수 있기 때문이다.
+- **문(gate)**: 옮기기 전에 `refuseRoot`(root 실행이면 거부 — 보기만 된다)와 `gateDelete`(`--agent`·`agent.delete_requires_tty`)를 통과해야 한다.
+  `-i` 자체가 `--agent`에서 시작하지 않는다.
+- **영구 삭제로 대체하지 않는다**: 다른 장치는 skipped, 그 밖의 이동 실패는 error로 남기고 항목은 제자리에 둔다.
+- **기록**: id `browse`(`cleanup.BrowseID`). `t` 한 번이 `clean-history.jsonl` 한 줄(Run)이고, 항목마다 outcome `trashed`·`trashed` 크기·`freed` 0.
+  화면 첫 줄 「지난 정리 이후」에는 들어가지 않는다(stale과 같은 이유).
+
 ## 로그·임시 파일 (files 규칙과 확장된 discover)
 
 사용자 요구(2026-10-26): 디스크를 정리할 때 로그 파일과 임시 파일도 찾아야 한다. 현재 규칙은 이미 `user-logs-old`
