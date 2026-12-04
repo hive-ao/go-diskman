@@ -56,6 +56,12 @@ func NewExcluder(patterns []string, home string) (*Excluder, error) {
 				}
 			}
 			e.paths = append(e.paths, segs)
+			// A candidate path may be a symlink-resolved one (macOS
+			// /var → /private/var), so the resolved form of the pattern's
+			// literal prefix is registered as well.
+			if rs := resolvedPatternSegs(segs); rs != nil {
+				e.paths = append(e.paths, rs)
+			}
 		default:
 			return nil, fmt.Errorf("제외 패턴 %q: 경로는 /, ~, **/ 중 하나로 시작해야 함 (이름만 쓰면 어느 위치든 매칭)", raw)
 		}
@@ -105,6 +111,25 @@ func (e *Excluder) match(path string) bool {
 		}
 	}
 	return false
+}
+
+// resolvedPatternSegs returns the pattern with the symlink-resolved form of
+// its leading glob-free components, or nil when that equals the pattern.
+func resolvedPatternSegs(segs []string) []string {
+	n := 0
+	for n < len(segs) && !strings.ContainsAny(segs[n], "*?[\\") {
+		n++
+	}
+	if n == 0 {
+		return nil
+	}
+	prefix := "/" + strings.Join(segs[:n], "/")
+	real := realPath(prefix)
+	if real == prefix {
+		return nil
+	}
+	out := append(splitPath(real), segs[n:]...)
+	return out
 }
 
 func splitPath(p string) []string {

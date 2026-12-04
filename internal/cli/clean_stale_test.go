@@ -79,6 +79,11 @@ func staleNames(t *testing.T, args ...string) ([]string, staleListOut) {
 
 func TestCleanDryRunJSONHasStale(t *testing.T) {
 	home := staleCLIEnv(t)
+	// Stale roots are symlink-resolved, so item paths are real paths.
+	realHome, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
 	names, data := staleNames(t, "--dry-run", "--stale-min", "8KB")
 	if strings.Join(names, ",") != "old.bin" {
 		t.Fatalf("stale items = %v, want old.bin (default paths, 180 days)", names)
@@ -96,7 +101,7 @@ func TestCleanDryRunJSONHasStale(t *testing.T) {
 		}
 		newest, err := time.Parse(time.RFC3339, it.Newest)
 		if it.ID != "stale" || it.Kind != "trash" || err != nil || time.Since(newest) < 399*24*time.Hour ||
-			it.Paths[0] != filepath.Join(home, "Downloads", "old.bin") || it.Size < 32*1024 {
+			it.Paths[0] != filepath.Join(realHome, "Downloads", "old.bin") || it.Size < 32*1024 {
 			t.Errorf("stale item = %+v (newest err %v)", it, err)
 		}
 	}

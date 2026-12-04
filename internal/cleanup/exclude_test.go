@@ -5,6 +5,7 @@ package cleanup
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -414,5 +415,70 @@ func TestDiscoverLogsTempLeavesOutCaches(t *testing.T) {
 	}
 	if !log {
 		t.Errorf("found = %+v, want proj/server.log", found)
+	}
+}
+
+// A home reached through a symlink (macOS t.TempDir() lives under /var →
+// /private/var): "~/…" in clean.exclude must still hit the resolved candidate
+// paths that stale collection and the pre-trash re-check work with.
+func TestExcludeTildeWithSymlinkedHome(t *testing.T) {
+	base := realPath(t.TempDir())
+	realHome := filepath.Join(base, "real")
+	if err := os.MkdirAll(realHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(realHome, link); err != nil {
+		t.Fatal(err)
+	}
+	env := Env{Home: link, TmpDir: filepath.Join(realHome, "tmp")}
+	env.Trasher = &fakeTrasher{}
+	root := filepath.Join(realHome, "Downloads")
+	mkfile(t, filepath.Join(root, "old.bin"), 64*1024)
+	mkfile(t, filepath.Join(root, "other.bin"), 64*1024)
+	old(t, root)
+
+	ex, err := NewExcluder([]string{"~/Downloads/old.bin"}, env.Home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.Exclude = ex
+	for _, p := range []string{
+		filepath.Join(link, "Downloads", "old.bin"),
+		filepath.Join(realHome, "Downloads", "old.bin"),
+	} {
+		if !ex.Match(p) {
+			t.Errorf("Match(%s) = false", p)
+		}
+	}
+	if ex.Match(filepath.Join(realHome, "Downloads", "other.bin")) {
+		t.Error("sibling matched")
+	}
+
+	// Collection leaves the excluded file out.
+	opts := staleOpts(root)
+	items, _ := CollectStale(opts, nil, env)
+	if got, want := stalePaths(items), []string{filepath.Join(root, "other.bin")}; !slices.Equal(got, want) {
+		t.Fatalf("stale paths = %v, want %v", got, want)
+	}
+
+	// The re-check right before the trash move refuses it as well, even
+	// when the item was listed before the exclude existed.
+	env.Exclude = nil
+	items, _ = CollectStale(opts, nil, env)
+	if len(items) != 2 {
+		t.Fatalf("items without exclude = %v", stalePaths(items))
+	}
+	env.Exclude = ex
+	trasher := &fakeTrasher{}
+	env.Trasher = trasher
+	for _, it := range items {
+		res := TrashStale(it, opts, nil, env)
+		if filepath.Base(it.Paths[0]) == "old.bin" {
+			wantSkipped(t, res, trasher, "제외")
+		}
+	}
+	if len(trasher.calls) != 1 || filepath.Base(trasher.calls[0]) != "other.bin" {
+		t.Errorf("trashed %v, want only other.bin", trasher.calls)
 	}
 }
