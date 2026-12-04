@@ -28,6 +28,7 @@ type rootOptions struct {
 	format      string
 	noVolume    bool
 	interactive bool
+	rescan      bool
 }
 
 // NewRootCmd builds diskman's command tree.
@@ -66,6 +67,7 @@ func newRoot() (*cobra.Command, *state) {
 	cmd.Flags().StringVarP(&opts.format, "format", "f", "human", "출력 형식: human|json")
 	cmd.Flags().BoolVar(&opts.noVolume, "no-volume", false, "전체 볼륨(df) 요약 생략")
 	cmd.Flags().BoolVarP(&opts.interactive, "interactive", "i", false, "대화형 탐색: 폴더를 드나들며 보고, 담은 것을 휴지통으로 옮김 (터미널 전용)")
+	cmd.Flags().BoolVar(&opts.rescan, "rescan", false, "-i와 함께: 저장해 둔 스캔 결과를 건너뛰고 새로 스캔")
 
 	cmd.AddCommand(newCleanCmd(st))
 	cmd.AddCommand(newMemCmd(st))
@@ -98,11 +100,27 @@ func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 		args = []string{"."}
 	}
 
+	if opts.rescan && !opts.interactive {
+		return cliutil.Usage(errors.New("--rescan은 -i(대화형 탐색)와 함께만 씁니다"))
+	}
 	if opts.interactive {
 		tty := isatty.IsTerminal(os.Stdin.Fd()) && isatty.IsTerminal(os.Stdout.Fd())
 		if err := checkInteractive(st.agent, opts.format, tty); err != nil {
 			return err
 		}
+	}
+
+	paths := make([]string, len(args))
+	for i, arg := range args {
+		path, err := filepath.Abs(arg)
+		if err != nil {
+			return fmt.Errorf("경로를 확인할 수 없습니다: %s (%w)", arg, err)
+		}
+		paths[i] = path
+	}
+
+	if opts.interactive {
+		return runBrowse(cmd, paths, opts, st)
 	}
 
 	treeOpts := diskusage.TreeOptions{
@@ -111,23 +129,14 @@ func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 		TopN:        opts.topN,
 		Concurrency: opts.concurrency,
 		Progress:    &diskusage.Progress{},
-		Links:       diskusage.NewLinks(),
-		Browse:      opts.interactive,
 	}
 	line := progress.Start(os.Stderr, progress.Enabled(os.Stderr, st.agent), scanLine(treeOpts.Progress))
 	defer line.Stop()
 
-	var trees []*diskusage.Node
 	volumes := map[string]diskusage.VolumeInfo{}
 	var volumeOrder []string
-
-	for _, arg := range args {
-		path, err := filepath.Abs(arg)
-		if err != nil {
-			return fmt.Errorf("경로를 확인할 수 없습니다: %s (%w)", arg, err)
-		}
-
-		if !opts.noVolume {
+	if !opts.noVolume {
+		for _, path := range paths {
 			if v, err := diskusage.Volume(path); err == nil {
 				if _, seen := volumes[v.Mount]; !seen {
 					volumeOrder = append(volumeOrder, v.Mount)
@@ -135,26 +144,14 @@ func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 				}
 			}
 		}
-
-		tree, err := diskusage.BuildTree(path, treeOpts)
-		if err != nil {
-			return fmt.Errorf("스캔 실패: %s (%w)", path, err)
-		}
-		trees = append(trees, tree)
 	}
 
-	// Shared sizes and hidden space need every path scanned first: a hard
-	// link may span two of them.
-	totals := diskusage.Resolve(trees, treeOpts.Links)
-	for i, tree := range trees {
-		diskusage.MeasureHidden(tree, totals.Unique[i])
+	trees, totals, err := scanPaths(paths, treeOpts)
+	if err != nil {
+		return err
 	}
 
 	line.Stop()
-
-	if opts.interactive {
-		return browse(cmd.OutOrStdout(), trees, totals.Total, st)
-	}
 
 	volumeList := make([]diskusage.VolumeInfo, 0, len(volumes))
 	for _, m := range volumeOrder {
@@ -175,6 +172,26 @@ func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 		st.noticeVHDX(cmd.OutOrStdout(), false)
 	}
 	return nil
+}
+
+// scanPaths scans every path with opts and then works out what needs all of
+// them scanned first — shared sizes and hidden space: a hard link may span
+// two paths. opts.Links is replaced with a fresh recorder for this scan.
+func scanPaths(paths []string, opts diskusage.TreeOptions) ([]*diskusage.Node, diskusage.Totals, error) {
+	opts.Links = diskusage.NewLinks()
+	trees := make([]*diskusage.Node, 0, len(paths))
+	for _, path := range paths {
+		tree, err := diskusage.BuildTree(path, opts)
+		if err != nil {
+			return nil, diskusage.Totals{}, fmt.Errorf("스캔 실패: %s (%w)", path, err)
+		}
+		trees = append(trees, tree)
+	}
+	totals := diskusage.Resolve(trees, opts.Links)
+	for i, tree := range trees {
+		diskusage.MeasureHidden(tree, totals.Unique[i])
+	}
+	return trees, totals, nil
 }
 
 // scanLine renders the status line shown while BuildTree runs, e.g.
