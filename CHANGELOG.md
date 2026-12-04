@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-04
+- scan: 대화형 탐색 `diskman -i` — 폴더를 드나들며 보고 담은 것을 휴지통으로만 옮긴다(기록 id `browse`, outcome `trashed`). 자세한 내용은 `changelog/20261204.md`.
+
 ## 2026-12-03
 - clean: 체크리스트에 stale 그룹(오래되고 큰 항목)을 올리고 고른 것은 휴지통으로만 옮긴다(macOS NSFileManager·Linux freedesktop, outcome `trashed`). 자세한 내용은 `changelog/20261203.md`.
 - clean: 오래되고 큰 항목(stale) 후보를 `--dry-run`·`--format json`·`--agent` 목록에 보인다(보기 전용 — 삭제 경로 없음). `config.yaml` `stale:` 절, `--stale-path`·`--stale-days`·`--stale-min`·`--no-stale`. 자세한 내용은 `changelog/20261203.md`.

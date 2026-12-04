@@ -384,8 +384,9 @@ func writeCleanResults(w io.Writer, results []cleanup.Result, goos string) {
 	deleted := 0
 	for _, r := range results {
 		name, size := r.ID, r.Freed
-		if r.ID == cleanup.StaleID {
-			// Every stale item shares one ID; the name tells them apart.
+		if r.ID == cleanup.StaleID || r.ID == cleanup.BrowseID {
+			// Every stale item shares one ID, and so does every path picked
+			// in -i; the name tells them apart.
 			if len(r.Paths) > 0 {
 				name = Printable(filepath.Base(r.Paths[0]))
 			}

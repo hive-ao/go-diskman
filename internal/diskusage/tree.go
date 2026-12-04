@@ -3,6 +3,7 @@
 package diskusage
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -61,6 +62,12 @@ type TreeOptions struct {
 	// Resolve can work out shared sizes afterwards. Pass the same value to
 	// every BuildTree of one run to see links that span scanned paths.
 	Links *Links
+	// Browse builds the tree for stepping through it folder by folder:
+	// every directory gets a node whatever MaxDepth and Threshold say, and of
+	// each directory's files only the TopN largest get one. The other files
+	// are folded into that directory's TruncatedN/TruncatedSize, which then
+	// count files only.
+	Browse bool
 }
 
 // walkState is what one BuildTree run shares between its goroutines.
@@ -69,6 +76,9 @@ type walkState struct {
 	prog   *Progress
 	links  *Links
 	denied atomic.Int64
+	// browse and topFiles carry TreeOptions.Browse and TopN into the walk.
+	browse   bool
+	topFiles int
 }
 
 // DefaultTreeOptions returns the options used when a caller does not
@@ -98,8 +108,12 @@ func BuildTree(root string, opts TreeOptions) (*Node, error) {
 		concurrency = runtime.NumCPU() * 4
 	}
 
+	if opts.Browse {
+		opts.MaxDepth = math.MaxInt32
+	}
+
 	node := &Node{Name: root, Path: root, IsDir: true}
-	ws := &walkState{mounts: mountPoints(), prog: opts.Progress, links: opts.Links}
+	ws := &walkState{mounts: mountPoints(), prog: opts.Progress, links: opts.Links, browse: opts.Browse, topFiles: opts.TopN}
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -122,7 +136,11 @@ func BuildTree(root string, opts TreeOptions) (*Node, error) {
 
 	wg.Wait()
 	node.PermissionDenied = int(ws.denied.Load())
-	applyLimits(node, opts)
+	if opts.Browse {
+		foldFiles(node, opts.TopN)
+	} else {
+		applyLimits(node, opts)
+	}
 	return node, nil
 }
 
@@ -228,6 +246,13 @@ func (w *subtreeWalk) dir(dir string, parent *Node, depth int) (int64, error) {
 	}
 	mounts, prog := w.ws.mounts, w.ws.prog
 	var total int64
+	// In a browse walk the files of a directory that has a node are noted
+	// and turned into nodes once the directory is done.
+	var files []browseFile
+	keepFiles := w.ws.browse && parent != nil
+	if keepFiles {
+		defer func() { w.addFiles(parent, files) }()
+	}
 	for i := range items {
 		it := &items[i]
 		p := dir + string(os.PathSeparator) + it.name
@@ -278,16 +303,75 @@ func (w *subtreeWalk) dir(dir string, parent *Node, depth int) (int64, error) {
 		prog.addFile(it.size)
 		recordFile(w.recs, it, p, w.ws)
 		total += it.size
+		if keepFiles {
+			files = append(files, browseFile{path: p, name: len(it.name), size: it.size})
+		}
 	}
 	return total, nil
 }
 
-// applyLimits sorts each level by size (then name), folds entries past TopN into
-// TruncatedN/TruncatedSize, and hides (but does not discard the size of)
-// children that fall below Threshold relative to their parent.
-func applyLimits(node *Node, opts TreeOptions) {
-	// Ties break on the name so that the parallel walk's arrival order never
-	// decides which entries are shown or folded away.
+// browseFile is a file met in a browse directory: its full path, how many
+// of the path's last bytes are its name, and its disk usage.
+type browseFile struct {
+	path string
+	name int
+	size int64
+}
+
+func (f browseFile) base() string { return f.path[len(f.path)-f.name:] }
+
+// addFiles finishes a browse directory: of its files the topFiles largest
+// become nodes under node, the rest are folded into
+// TruncatedN/TruncatedSize, and the children are put in display order.
+func (w *subtreeWalk) addFiles(node *Node, files []browseFile) {
+	sort.Slice(files, func(a, b int) bool {
+		if files[a].size != files[b].size {
+			return files[a].size > files[b].size
+		}
+		return files[a].base() < files[b].base()
+	})
+	keep := len(files)
+	if n := w.ws.topFiles; n > 0 && keep > n {
+		keep = n
+	}
+	for _, f := range files[:keep] {
+		// Name shares Path's bytes, so a file node costs no string of its own.
+		node.Children = append(node.Children, &Node{Name: f.base(), Path: f.path, Size: f.size})
+	}
+	for _, f := range files[keep:] {
+		node.TruncatedN++
+		node.TruncatedSize += f.size
+	}
+	sortChildren(node)
+}
+
+// foldFiles applies the browse file limit to node's own children: every
+// directory stays, the topN largest files stay, and the other files are
+// folded into TruncatedN/TruncatedSize. A topN <= 0 keeps every file.
+func foldFiles(node *Node, topN int) {
+	sortChildren(node)
+	if topN <= 0 {
+		return
+	}
+	kept, files := node.Children[:0], 0
+	for _, c := range node.Children {
+		if !c.IsDir {
+			if files++; files > topN {
+				node.TruncatedN++
+				node.TruncatedSize += c.Size
+				continue
+			}
+		}
+		kept = append(kept, c)
+	}
+	clear(node.Children[len(kept):])
+	node.Children = kept
+}
+
+// sortChildren orders node's children by size, largest first. Ties break on
+// the name so that the parallel walk's arrival order never decides which
+// entries are shown or folded away.
+func sortChildren(node *Node) {
 	sort.Slice(node.Children, func(i, j int) bool {
 		a, b := node.Children[i], node.Children[j]
 		if a.Size != b.Size {
@@ -295,6 +379,13 @@ func applyLimits(node *Node, opts TreeOptions) {
 		}
 		return a.Name < b.Name
 	})
+}
+
+// applyLimits sorts each level by size (then name), folds entries past TopN into
+// TruncatedN/TruncatedSize, and hides (but does not discard the size of)
+// children that fall below Threshold relative to their parent.
+func applyLimits(node *Node, opts TreeOptions) {
+	sortChildren(node)
 
 	if opts.TopN > 0 && len(node.Children) > opts.TopN {
 		for _, c := range node.Children[opts.TopN:] {

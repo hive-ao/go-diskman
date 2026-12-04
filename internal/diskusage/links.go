@@ -83,7 +83,13 @@ type Totals struct {
 func Resolve(trees []*Node, links *Links) Totals {
 	totals := Totals{Unique: make([]int64, len(trees))}
 
-	index := map[string][]*Node{}
+	// Sized up front: a browse tree has a node per directory, and growing
+	// the map to that size step by step leaves as much garbage again.
+	nodes := 0
+	for _, t := range trees {
+		nodes += countNodes(t)
+	}
+	index := make(map[string][]*Node, nodes)
 	rootOf := map[*Node]int{}
 	for i, t := range trees {
 		rootOf[t] = i
@@ -276,6 +282,14 @@ func groupLinks(links *Links) []*linkGroup {
 		}
 	}
 	return groups
+}
+
+func countNodes(n *Node) int {
+	total := 1
+	for _, c := range n.Children {
+		total += countNodes(c)
+	}
+	return total
 }
 
 func indexNodes(index map[string][]*Node, n *Node) {

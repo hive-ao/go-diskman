@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 	"github.com/syakuis/go-diskman/internal/cli/cliutil"
 	"github.com/syakuis/go-diskman/internal/diskusage"
@@ -26,6 +27,7 @@ type rootOptions struct {
 	concurrency int
 	format      string
 	noVolume    bool
+	interactive bool
 }
 
 // NewRootCmd builds diskman's command tree.
@@ -63,6 +65,7 @@ func newRoot() (*cobra.Command, *state) {
 	cmd.Flags().IntVarP(&opts.concurrency, "concurrency", "c", 0, "병렬 스캔 워커 수 (0 = 자동)")
 	cmd.Flags().StringVarP(&opts.format, "format", "f", "human", "출력 형식: human|json")
 	cmd.Flags().BoolVar(&opts.noVolume, "no-volume", false, "전체 볼륨(df) 요약 생략")
+	cmd.Flags().BoolVarP(&opts.interactive, "interactive", "i", false, "대화형 탐색: 폴더를 드나들며 보고, 담은 것을 휴지통으로 옮김 (터미널 전용)")
 
 	cmd.AddCommand(newCleanCmd(st))
 	cmd.AddCommand(newMemCmd(st))
@@ -95,6 +98,13 @@ func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 		args = []string{"."}
 	}
 
+	if opts.interactive {
+		tty := isatty.IsTerminal(os.Stdin.Fd()) && isatty.IsTerminal(os.Stdout.Fd())
+		if err := checkInteractive(st.agent, opts.format, tty); err != nil {
+			return err
+		}
+	}
+
 	treeOpts := diskusage.TreeOptions{
 		MaxDepth:    opts.depth,
 		Threshold:   opts.threshold,
@@ -102,6 +112,7 @@ func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 		Concurrency: opts.concurrency,
 		Progress:    &diskusage.Progress{},
 		Links:       diskusage.NewLinks(),
+		Browse:      opts.interactive,
 	}
 	line := progress.Start(os.Stderr, progress.Enabled(os.Stderr, st.agent), scanLine(treeOpts.Progress))
 	defer line.Stop()
@@ -140,6 +151,10 @@ func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 	}
 
 	line.Stop()
+
+	if opts.interactive {
+		return browse(cmd.OutOrStdout(), trees, totals.Total, st)
+	}
 
 	volumeList := make([]diskusage.VolumeInfo, 0, len(volumes))
 	for _, m := range volumeOrder {

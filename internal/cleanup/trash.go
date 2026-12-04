@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -141,6 +142,116 @@ func checkStale(path string, newest time.Time, opts StaleOptions, covered []Item
 		return 0, errors.New("안에 마운트된 볼륨이 있어 옮기지 않음")
 	case !agg.newest.Equal(newest) || !agg.newest.Before(w.cutoff):
 		return 0, errors.New("목록을 만든 뒤 변경됨")
+	}
+	return agg.size, nil
+}
+
+// BrowseID is the Result ID of a path picked in `diskman -i` and moved to
+// the trash. No rule backs it.
+const BrowseID = "browse"
+
+// BrowseBlocked returns why path may not be picked for the trash in
+// `diskman -i`, or "" when it may. It is the part of the guard that needs no
+// walk, cheap enough to mark rows with; TrashBrowse checks again, and more,
+// right before the move.
+//
+// A path may be picked when it is a regular file or folder (not a symlink),
+// passes checkPath (below Home or TmpDir, not a forbidden root or a mount
+// point), is not a path that cannot be registered as a stale path (Home
+// itself, ~/Library and the like, system folders, volume roots), and neither
+// exclude list matches it. exclude is the stale.exclude list; nil excludes
+// nothing. Env.Exclude (clean.exclude) is honored as well.
+func BrowseBlocked(path string, exclude *Excluder, env Env) string {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "읽을 수 없음"
+	}
+	if why := browseBlocked(path, info, exclude, env); why != nil {
+		return why.Error()
+	}
+	return ""
+}
+
+func browseBlocked(path string, info fs.FileInfo, exclude *Excluder, env Env) error {
+	if info.Mode()&fs.ModeSymlink != 0 {
+		return errors.New("심볼릭 링크는 대상이 아님")
+	}
+	if !info.IsDir() && !info.Mode().IsRegular() {
+		return errors.New("파일·폴더가 아님")
+	}
+	if err := checkPath(path, env); err != nil {
+		return err
+	}
+	real := realPath(path)
+	if why := staleForbidden(real, env, runtime.GOOS); why != "" {
+		return fmt.Errorf("담을 수 없는 경로 (%s)", why)
+	}
+	for _, p := range []string{filepath.Clean(path), real} {
+		if env.Exclude.Match(p) || exclude.Match(p) {
+			return errors.New("제외 설정에 해당")
+		}
+	}
+	return nil
+}
+
+// TrashBrowse moves one path picked in `diskman -i` to the trash. It never
+// deletes: when a check or the move fails the path stays where it is and the
+// reason is reported.
+//
+// Right before the move the path must pass BrowseBlocked again, and its
+// subtree is walked once more: a folder that holds an excluded entry, a
+// mounted filesystem or a folder that cannot be read is refused, since the
+// move would take those along unseen. exclude is the stale.exclude list.
+func TrashBrowse(path string, exclude *Excluder, env Env) Result {
+	res := Result{ID: BrowseID, Paths: []string{path}}
+	size, err := checkBrowse(path, exclude, env)
+	if err != nil {
+		res.Outcome, res.Reason = "skipped", fmt.Sprintf("%s: %v", path, err)
+		return res
+	}
+	trasher := env.Trasher
+	if trasher == nil {
+		trasher = defaultTrasher(env)
+	}
+	switch err := trasher.Trash(path); {
+	case errors.Is(err, ErrTrashOtherDevice):
+		res.Outcome, res.Reason = "skipped", fmt.Sprintf("%s: %v", path, err)
+	case err != nil:
+		res.Outcome, res.Reason = "error", fmt.Sprintf("%s: 휴지통으로 옮기지 못함 (%v)", path, err)
+	default:
+		res.Outcome, res.Trashed = OutcomeTrashed, size
+	}
+	return res
+}
+
+// checkBrowse is the guard a picked path passes right before it is moved to
+// the trash. It returns the path's current disk usage.
+func checkBrowse(path string, exclude *Excluder, env Env) (int64, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return 0, err
+	}
+	if err := browseBlocked(path, info, exclude, env); err != nil {
+		return 0, err
+	}
+	if !info.IsDir() {
+		return diskusage.FileDiskUsage(info), nil
+	}
+
+	// The stale walk leaves out the same exclusions and stops at the same
+	// mounts; its age and size thresholds are switched off.
+	w, _ := newStaleWalk(StaleOptions{Exclude: exclude, MinSize: math.MaxInt64}, nil, env)
+	w.dev, w.haveDev = statDev(info)
+	agg, _ := w.dir(path)
+	switch {
+	case w.timedOut:
+		return 0, errors.New("시간 제한에 걸려 다시 확인하지 못함")
+	case agg.opaque:
+		return 0, errors.New("읽을 수 없는 폴더가 있어 다시 확인하지 못함")
+	case agg.skipped > 0:
+		return 0, errors.New("제외 경로를 품어 휴지통으로 옮길 수 없음")
+	case agg.mounts > 0:
+		return 0, errors.New("안에 마운트된 볼륨이 있어 옮기지 않음")
 	}
 	return agg.size, nil
 }
