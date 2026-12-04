@@ -36,9 +36,12 @@ diskman -i ~ /Volumes/Develop/workspace   # 대화형 탐색 — 폴더를 드�
 ```
 
 `-i`(대화형 탐색) 키: `↑↓`/`j k` 이동 · `enter`/`→`/`l` 들어가기 · `←`/`backspace`/`h` 위로 · `space` 담기·빼기 · `c` 모아 둔 것 ·
-`t` 휴지통으로(확인 `y`) · `q` 끝. 모든 폴더와 폴더마다 큰 파일 `--top`개(`0`이면 전부)를 보여 주며 `--depth`·`--threshold`는 쓰지 않는다.
+`t` 휴지통으로(확인 `y`) · `r` 지금 폴더 다시 스캔 · `R` 전체 다시 스캔 · `q` 끝. 모든 폴더와 폴더마다 큰 파일 `--top`개(`0`이면 전부)를 보여 주며 `--depth`·`--threshold`는 쓰지 않는다.
 경로를 여럿 주면 「스캔한 경로」 목록에서 시작한다. 옮기는 것은 늘 **휴지통**이고(영구 삭제 없음), `~/Documents`처럼 금지된 폴더
 자체나 제외 설정에 걸리는 것은 담을 수 없다. 터미널에서만 실행하며 `--agent`·`--format json`과는 함께 쓸 수 없다.
+스캔 결과는 저장본(macOS `~/Library/Caches/diskman`, Linux `~/.cache/diskman`)으로 남아, 같은 경로 묶음·`--top`으로 다시 열면 스캔 없이
+바로 보인다(화면 맨 위 `전체 N분 전 스캔`). 새로 스캔하려면 화면에서 `R`, 또는 `diskman -i --rescan <경로>`. 정적 출력·`--format json`·`--agent`는
+저장본을 쓰지 않고 늘 새로 스캔한다.
 상세는 [docs/design.md](docs/design.md) 「대화형 탐색」·[docs/design-clean.md](docs/design-clean.md) 「대화형 탐색에서 휴지통으로」.
 
 `~/.local/bin`이 `PATH`에 없으면 셸 설정(`~/.zshrc` 등)에 추가한다.
@@ -56,6 +59,8 @@ diskman -i ~ /Volumes/Develop/workspace   # 대화형 탐색 — 폴더를 드�
 | `-c, --concurrency` | 0 (자동) | 병렬 스캔 워커 수 |
 | `-f, --format` | human | 출력 형식: `human` \| `json` |
 | `--no-volume` | false | 볼륨(df) 요약 생략 |
+| `-i, --interactive` | false | 대화형 탐색(위 참고) |
+| `--rescan` | false | `-i`에서 저장본을 건너뛰고 새로 스캔(`-i` 없이 주면 usage 오류) |
 
 ## 디스크 청소 (`diskman clean`)
 
