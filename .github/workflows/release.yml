@@ -34,10 +34,10 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # go test는 돌리지 않는다 — TestIsMountPoint·TestOpenFilesTimeoutIsError가 GitHub 러너(컨테이너)의
-      # 마운트·lsof 환경에서 실패한다. 테스트는 로컬(macOS·WSL)에서 통과한 코드에만 태그를 붙이는 것으로 갈음한다.
       - name: 검증
-        run: go vet ./...
+        run: |
+          go vet ./...
+          go test ./...
 
       - name: 네 대상 빌드
         env:
