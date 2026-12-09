@@ -70,6 +70,10 @@ internal/platform/    실행 환경 판별(WSL·WSL2·배포판 이름) — cli�
 - **`clean` 테스트는 `cleanup.Env`로 홈·tmp를 `t.TempDir()` 아래로 바꿔서 한다.** 실제 홈 경로를 테스트에서
   건드리지 않는다.
 
+## Git
+
+- 🔴 **이 저장소의 커밋은 작성자·커미터 `syakuis <syaku@naver.com>`로 한다.** 회사 메일(`@frefins.com`)로 커밋하지 않는다. 커밋 전에 `git config user.email`이 `syaku@naver.com`이 아니면 `git config --local user.name syakuis`·`git config --local user.email syaku@naver.com`으로 맞춘다(전역 설정은 건드리지 않는다 — 이 기계 전역은 회사 계정이다).
+
 ## 실행·검증
 
 ```bash
