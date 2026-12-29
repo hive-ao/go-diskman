@@ -77,6 +77,7 @@ func newRoot() (*cobra.Command, *state) {
 // Execute runs the root command and returns a process exit code. In agent
 // mode a failure is a JSON envelope on stdout instead of a line on stderr.
 func Execute() int {
+	enableConsoleColors()
 	cmd, st := newRoot()
 	err := cmd.Execute()
 	if err == nil {
@@ -108,6 +109,10 @@ func run(cmd *cobra.Command, args []string, opts rootOptions, st *state) error {
 		if err := checkInteractive(st.agent, opts.format, tty); err != nil {
 			return err
 		}
+	}
+	// After the flag checks, so a wrong flag is reported as that on every system.
+	if err := scanSupported(); err != nil {
+		return err
 	}
 
 	paths := make([]string, len(args))

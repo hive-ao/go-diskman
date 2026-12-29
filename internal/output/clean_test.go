@@ -5,24 +5,29 @@ package output
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/syakuis/go-diskman/internal/cleanup"
 )
 
+// homeDir is the fake home the tests below shorten to ~. The paths under it are
+// built with FromSlash so they read the same on Windows.
+var homeDir = filepath.FromSlash("/h")
+
 func cleanItems() []cleanup.Item {
 	return []cleanup.Item{
 		{Rule: &cleanup.Rule{ID: "go-mod-cache", Name: "Go 모듈 캐시", Group: cleanup.GroupReview},
-			Paths: []string{"/h/go/pkg/mod"}, Size: 7 << 30, Status: cleanup.StatusReady},
+			Paths: []string{filepath.FromSlash("/h/go/pkg/mod")}, Size: 7 << 30, Status: cleanup.StatusReady},
 		{Rule: &cleanup.Rule{ID: "pnpm-store", Name: "pnpm 미사용 패키지", Group: cleanup.GroupSafe},
-			Paths: []string{"/h/Library/pnpm/store"}, Size: 2 << 30, Estimate: true, Status: cleanup.StatusReady},
+			Paths: []string{filepath.FromSlash("/h/Library/pnpm/store")}, Size: 2 << 30, Estimate: true, Status: cleanup.StatusReady},
 	}
 }
 
 func TestWriteCleanListGroups(t *testing.T) {
 	var buf bytes.Buffer
-	if err := WriteCleanList(&buf, FormatHuman, cleanItems(), 0, nil, nil, "/h"); err != nil {
+	if err := WriteCleanList(&buf, FormatHuman, cleanItems(), 0, nil, nil, homeDir); err != nil {
 		t.Fatal(err)
 	}
 	out := buf.String()
@@ -40,7 +45,7 @@ func TestWriteCleanListGroups(t *testing.T) {
 
 func TestWriteCleanListJSON(t *testing.T) {
 	var buf bytes.Buffer
-	if err := WriteCleanList(&buf, FormatJSON, cleanItems(), 5, nil, nil, "/h"); err != nil {
+	if err := WriteCleanList(&buf, FormatJSON, cleanItems(), 5, nil, nil, homeDir); err != nil {
 		t.Fatal(err)
 	}
 	var got struct {
@@ -62,14 +67,14 @@ func TestWriteCleanListJSON(t *testing.T) {
 func unruledItems(n int) []cleanup.Discovered {
 	var out []cleanup.Discovered
 	for i := range n {
-		out = append(out, cleanup.Discovered{Path: "/h/logs/f" + string(rune('a'+i)) + ".log", Size: int64(i+1) << 20, Kind: cleanup.KindLog})
+		out = append(out, cleanup.Discovered{Path: filepath.FromSlash("/h/logs/f") + string(rune('a'+i)) + ".log", Size: int64(i+1) << 20, Kind: cleanup.KindLog})
 	}
 	return out
 }
 
 func TestWriteCleanListShowsUnruled(t *testing.T) {
 	var buf bytes.Buffer
-	if err := WriteCleanList(&buf, FormatHuman, cleanItems(), 0, unruledItems(2), nil, "/h"); err != nil {
+	if err := WriteCleanList(&buf, FormatHuman, cleanItems(), 0, unruledItems(2), nil, homeDir); err != nil {
 		t.Fatal(err)
 	}
 	out := buf.String()
@@ -83,14 +88,14 @@ func TestWriteCleanListShowsUnruled(t *testing.T) {
 
 func TestWriteUnruledCapsAndHints(t *testing.T) {
 	var buf bytes.Buffer
-	WriteUnruled(&buf, unruledItems(unruledShown+3), "/h")
+	WriteUnruled(&buf, unruledItems(unruledShown+3), homeDir)
 	out := buf.String()
 	if !strings.Contains(out, "외 3개") || !strings.Contains(out, "diskman clean --discover") {
 		t.Errorf("capped list must point to --discover:\n%s", out)
 	}
 
 	buf.Reset()
-	WriteUnruled(&buf, nil, "/h")
+	WriteUnruled(&buf, nil, homeDir)
 	if buf.Len() != 0 {
 		t.Errorf("no unruled candidates must print nothing, got %q", buf.String())
 	}
@@ -107,8 +112,8 @@ func TestCleanListJSONHasUnruledArray(t *testing.T) {
 }
 
 func TestBlockedSummaryNamesFirstThree(t *testing.T) {
-	paths := []string{"/h/Library/Mail", "/h/Library/Safari", "/h/Library/Photos", "/h/Library/Zed", "/other/x"}
-	got := BlockedSummary(paths, "/h")
+	paths := []string{filepath.FromSlash("/h/Library/Mail"), filepath.FromSlash("/h/Library/Safari"), filepath.FromSlash("/h/Library/Photos"), filepath.FromSlash("/h/Library/Zed"), "/other/x"}
+	got := BlockedSummary(paths, homeDir)
 	want := "건너뜀: 2초 안에 열리지 않은 폴더 5곳(macOS 개인정보 보호 폴더일 수 있음) — 예: ~/Library/Mail, ~/Library/Safari, ~/Library/Photos"
 	if got != want {
 		t.Errorf("summary = %q, want %q", got, want)
@@ -120,7 +125,7 @@ func TestCleanListBlockedDirsOmittedWhenEmpty(t *testing.T) {
 	if strings.Contains(string(empty), "blocked_dirs") {
 		t.Errorf("blocked_dirs must be absent when nothing is blocked: %s", empty)
 	}
-	b, _ := json.Marshal(CleanList(cleanItems(), 0, nil, BlockedDirs([]string{"/h/Library/Mail"}, "/h")))
+	b, _ := json.Marshal(CleanList(cleanItems(), 0, nil, BlockedDirs([]string{filepath.FromSlash("/h/Library/Mail")}, homeDir)))
 	if !strings.Contains(string(b), `"blocked_dirs":["~/Library/Mail"]`) {
 		t.Errorf("blocked_dirs missing: %s", b)
 	}
@@ -139,7 +144,7 @@ func manualItems() []cleanup.Item {
 
 func TestWriteCleanListShowsManualCommandsAndMinimum(t *testing.T) {
 	var buf bytes.Buffer
-	if err := WriteCleanList(&buf, FormatHuman, manualItems(), 0, nil, nil, "/h"); err != nil {
+	if err := WriteCleanList(&buf, FormatHuman, manualItems(), 0, nil, nil, homeDir); err != nil {
 		t.Fatal(err)
 	}
 	out := buf.String()

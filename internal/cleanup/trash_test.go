@@ -116,6 +116,7 @@ func TestCollectStaleHoldingExcludedIsNotSelectable(t *testing.T) {
 }
 
 func TestDeleteStaleRejudgesNewest(t *testing.T) {
+	skipOnWindows(t, "stale(오래되고 큰 항목)은 Windows에서 아직 지원하지 않는다")
 	t.Run("written to since the listing", func(t *testing.T) {
 		env, opts, items, trasher := staleFixture(t)
 		mkfile(t, filepath.Join(items["proj"].Paths[0], "sub", "fresh.txt"), 10)
@@ -124,7 +125,7 @@ func TestDeleteStaleRejudgesNewest(t *testing.T) {
 	t.Run("touched but still old", func(t *testing.T) {
 		env, opts, items, trasher := staleFixture(t)
 		at := time.Now().Add(-300 * 24 * time.Hour)
-		if err := os.Chtimes(items["a.bin"].Paths[0], at, at); err != nil {
+		if err := chtimes(items["a.bin"].Paths[0], at, at); err != nil {
 			t.Fatal(err)
 		}
 		wantSkipped(t, TrashStale(items["a.bin"], opts, nil, env), trasher, "목록을 만든 뒤 변경됨")
@@ -144,6 +145,7 @@ func TestDeleteStaleRejudgesNewest(t *testing.T) {
 }
 
 func TestDeleteStaleOutsideRegisteredRootRejected(t *testing.T) {
+	skipOnWindows(t, "stale(오래되고 큰 항목)은 Windows에서 아직 지원하지 않는다")
 	env, opts, items, trasher := staleFixture(t)
 
 	// Under $HOME, but not under a registered path.

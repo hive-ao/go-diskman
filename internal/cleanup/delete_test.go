@@ -33,6 +33,7 @@ func TestDeleteContentsKeepsDir(t *testing.T) {
 }
 
 func TestDeleteContentsDoesNotFollowSymlink(t *testing.T) {
+	needSymlinks(t)
 	env := testEnv(t)
 	dir := filepath.Join(env.Home, ".cache", "tool")
 	target := filepath.Join(env.Home, "Documents", "keep.txt")
@@ -70,7 +71,7 @@ func TestDeleteRemove(t *testing.T) {
 
 func TestDeleteRejectsForbidden(t *testing.T) {
 	env := testEnv(t)
-	caches := filepath.Join(env.Home, "Library", "Caches")
+	caches := filepath.Join(env.Home, forbiddenSampleRel)
 	mkfile(t, filepath.Join(caches, "x"), 4096)
 	r := &Rule{ID: "bad", Action: ActionContents}
 

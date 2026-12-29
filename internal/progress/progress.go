@@ -17,7 +17,6 @@ import (
 	"github.com/mattn/go-isatty"
 	"github.com/mattn/go-runewidth"
 	"github.com/syakuis/go-diskman/internal/output"
-	"golang.org/x/sys/unix"
 )
 
 // interval is how often the line is redrawn.
@@ -103,14 +102,6 @@ func (l *Line) Stop() {
 		close(l.stop)
 		<-l.done
 	})
-}
-
-func termWidth(f *os.File) int {
-	ws, err := unix.IoctlGetWinsize(int(f.Fd()), unix.TIOCGWINSZ)
-	if err != nil || ws.Col == 0 {
-		return 80
-	}
-	return int(ws.Col)
 }
 
 // WithPath appends path to prefix, cutting path from the left ("..." plus

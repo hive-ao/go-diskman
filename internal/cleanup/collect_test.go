@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"syscall"
 	"testing"
 	"time"
 
@@ -31,7 +30,7 @@ func touchTree(t *testing.T, root string, at time.Time) {
 		if err != nil {
 			return err
 		}
-		return os.Chtimes(p, at, at)
+		return chtimes(p, at, at)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +93,7 @@ func TestCollectOlderThanUsesNewestMtime(t *testing.T) {
 	mkfile(t, filepath.Join(env.TmpDir, "active", "deep", "f"), 4096)
 	touchTree(t, env.TmpDir, old)
 	recent := time.Now()
-	if err := os.Chtimes(filepath.Join(env.TmpDir, "active", "deep", "f"), recent, recent); err != nil {
+	if err := chtimes(filepath.Join(env.TmpDir, "active", "deep", "f"), recent, recent); err != nil {
 		t.Fatal(err)
 	}
 	rules := []Rule{{ID: "tmp-old", Group: GroupReview, Action: ActionRemove,
@@ -127,6 +126,7 @@ func TestCollectDedupesNestedItems(t *testing.T) {
 }
 
 func TestCollectRejectsForbiddenAndOutsideRoots(t *testing.T) {
+	needSymlinks(t)
 	env := testEnv(t)
 	mkfile(t, filepath.Join(env.Home, "Library", "Caches", "x"), 4096)
 	outside := filepath.Join(filepath.Dir(env.Home), "outside")
@@ -168,13 +168,14 @@ func TestCollectMergesSameAppPaths(t *testing.T) {
 // A directory whose open() hangs (a FIFO stands in) must not stop the
 // listing: its siblings are still found and the path is remembered.
 func TestCollectSurvivesHangingDirectory(t *testing.T) {
+	skipWithoutFifo(t)
 	home := t.TempDir()
 	base := filepath.Join(home, "Library", "Application Support")
-	if err := syscall.Mkfifo(filepath.Join(base, "Hang"), 0o600); err != nil && !os.IsNotExist(err) {
+	if err := mkfifo(filepath.Join(base, "Hang")); err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 	mkfile(t, filepath.Join(base, "Good", "Cache", "f"), 8192)
-	if err := syscall.Mkfifo(filepath.Join(base, "Hang"), 0o600); err != nil {
+	if err := mkfifo(filepath.Join(base, "Hang")); err != nil {
 		t.Fatal(err)
 	}
 	env := Env{Home: home, TmpDir: filepath.Join(home, "tmp")}
@@ -262,11 +263,11 @@ func TestCollectAgeDepthDoesNotWalkDeep(t *testing.T) {
 	touchTree(t, clone, old)
 	touchTree(t, fresh, old)
 	// A recent write far below the clone is not looked at...
-	if err := os.Chtimes(filepath.Join(clone, "Google Chrome.app", "Contents", "Frameworks", "x", "f7"), time.Now(), time.Now()); err != nil {
+	if err := chtimes(filepath.Join(clone, "Google Chrome.app", "Contents", "Frameworks", "x", "f7"), time.Now(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	// ...but a recent entry near the top still keeps a clone out.
-	if err := os.Chtimes(filepath.Join(fresh, "Google Chrome.app", "f"), time.Now(), time.Now()); err != nil {
+	if err := chtimes(filepath.Join(fresh, "Google Chrome.app", "f"), time.Now(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	rules := []Rule{{ID: "clone", Group: GroupSafe, Action: ActionContents, AgeDepth: 2,
@@ -282,7 +283,7 @@ func TestCollectKeepNestedKeepsPartialRuleNextToWhole(t *testing.T) {
 	root := filepath.Join(env.Home, "Library", "Caches", "go-build")
 	old := time.Now().Add(-10 * time.Hour)
 	mkfile(t, filepath.Join(root, "ab", "x-a"), 4096)
-	_ = os.Chtimes(filepath.Join(root, "ab", "x-a"), old, old)
+	_ = chtimes(filepath.Join(root, "ab", "x-a"), old, old)
 	mkfile(t, filepath.Join(env.Home, ".cache", "uv", "y"), 4096)
 	mkfile(t, filepath.Join(env.Home, ".cache", "other"), 4096)
 	rules := []Rule{

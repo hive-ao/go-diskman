@@ -59,7 +59,7 @@ func collectFiles(r *Rule, dir string, env Env, skipped *[]string) (Item, bool) 
 		}
 		info, err := d.Info()
 		if err != nil || !info.Mode().IsRegular() || !nameMatches(r.NameGlob, d.Name()) ||
-			!info.ModTime().Before(cutoff) || !ownedByMe(p) {
+			!diskusage.TimeOf(info).Before(cutoff) || !ownedByMe(p) {
 			return nil
 		}
 		it.Paths = append(it.Paths, p)
@@ -81,7 +81,7 @@ func fileStillEligible(r *Rule, path string, cutoff time.Time, env Env) error {
 		return fmt.Errorf("제외 설정에 해당")
 	case !info.Mode().IsRegular() || !nameMatches(r.NameGlob, info.Name()):
 		return fmt.Errorf("목록을 만든 뒤 변경됨")
-	case !info.ModTime().Before(cutoff):
+	case !diskusage.TimeOf(info).Before(cutoff):
 		return fmt.Errorf("목록을 만든 뒤 수정됨")
 	case !ownedByMe(path):
 		return fmt.Errorf("내 소유가 아님")

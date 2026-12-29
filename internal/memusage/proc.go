@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -231,8 +230,4 @@ func (s procSystem) Process(pid int) (Process, error) {
 		}
 	}
 	return p, nil
-}
-
-func (s procSystem) Signal(pid int, sig syscall.Signal) error {
-	return syscall.Kill(pid, sig)
 }

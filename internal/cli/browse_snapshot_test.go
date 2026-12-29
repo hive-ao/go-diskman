@@ -74,9 +74,10 @@ func TestRescanNeedsInteractive(t *testing.T) {
 // Only -i reads or writes snapshots: the static, JSON and agent runs leave
 // the cache folder alone.
 func TestStaticRunsLeaveNoSnapshot(t *testing.T) {
+	skipOnWindows(t, "폴더 스캔·-i는 Windows에서 아직 지원하지 않는다")
 	root, _ := scanFixture(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
 	dir := snapshotDir()
@@ -228,6 +229,7 @@ func TestBrowseOpenScansWhenSnapshotIsUnusable(t *testing.T) {
 // r scans one folder: its sizes are the disk's, and a hard link is shared
 // only when both ends lie inside the folder.
 func TestBrowseScanDir(t *testing.T) {
+	skipOnWindows(t, "폴더 스캔·-i는 Windows에서 아직 지원하지 않는다")
 	root, b := scanFixture(t)
 	if err := os.Link(filepath.Join(root, "a", "one.bin"), filepath.Join(root, "b", "one-link.bin")); err != nil {
 		t.Fatal(err)

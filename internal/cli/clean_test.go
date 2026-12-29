@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -26,6 +27,11 @@ func isolate(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("CLAUDECODE", "")
 	t.Setenv("DISKMAN_AGENT", "")
+	if runtime.GOOS == "windows" {
+		// Windows reads USERPROFILE, not HOME: without a home of its own a test
+		// would list, and with --yes delete in, the real profile.
+		setHome(t, t.TempDir())
+	}
 }
 
 func exitCodeOf(t *testing.T, args ...string) (int, string) {
@@ -139,6 +145,7 @@ func TestAgentParseErrorIsUsage(t *testing.T) {
 }
 
 func TestAgentRootWritesEnvelope(t *testing.T) {
+	skipOnWindows(t, "폴더 스캔은 Windows에서 아직 지원하지 않는다")
 	isolate(t)
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "a"), make([]byte, 8192), 0o600); err != nil {
@@ -257,7 +264,7 @@ func unattendedEnv(t *testing.T, guard bool) string {
 	orig := newProviders
 	newProviders = func() map[string]cleanup.Provider { return map[string]cleanup.Provider{} }
 	t.Cleanup(func() { newProviders = orig })
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	t.Setenv("XDG_CONFIG_HOME", cfg)
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
 	t.Setenv("CLAUDECODE", "")

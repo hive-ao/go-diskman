@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -143,9 +144,14 @@ type Env struct {
 	// (/private/var/folders/<..>/<..>/X); empty when it cannot be determined.
 	// Rule paths reach it with the "$USER_X_DIR" prefix, and the safety guard
 	// allows deletions below it (never the folder itself).
-	UserXDir  string
-	ConfigDir string // holds the user rule file rules.yaml
-	StateDir  string // holds clean-history.jsonl
+	UserXDir string
+	// LocalAppData is %LOCALAPPDATA% and SystemRoot is %SystemRoot% on Windows.
+	// Rule paths reach them with the "$LOCALAPPDATA" and "$SYSTEMROOT" prefixes
+	// ("$TEMP" reaches TmpDir); on other systems both are empty.
+	LocalAppData string
+	SystemRoot   string
+	ConfigDir    string // holds the user rule file rules.yaml
+	StateDir     string // holds clean-history.jsonl
 	// Exclude lists paths clean must never list, measure or delete; nil excludes nothing.
 	Exclude *Excluder
 	// CommandTimeout bounds each external command of the listing step
@@ -184,17 +190,13 @@ func DefaultEnv() Env {
 	if state == "" {
 		state = filepath.Join(home, ".local", "state")
 	}
-	tmp := "/private/tmp"
-	if _, err := os.Stat(tmp); err != nil {
-		tmp = "/tmp"
-	}
-	return Env{
+	env := Env{
 		Home:      home,
-		TmpDir:    tmp,
-		UserXDir:  userXDir(),
 		ConfigDir: filepath.Join(config, "diskman"),
 		StateDir:  filepath.Join(state, "diskman"),
 	}
+	platformEnv(&env)
+	return env
 }
 
 // userXDir returns the user's "X" folder: the sibling of the per-user temp
@@ -219,14 +221,49 @@ func userXDir() string {
 // userXPrefix is the rule-path prefix that stands for Env.UserXDir.
 const userXPrefix = "$USER_X_DIR"
 
+// The rule-path prefixes of the Windows folders: Env.LocalAppData, Env.TmpDir
+// and Env.SystemRoot.
+const (
+	localAppDataPrefix = "$LOCALAPPDATA"
+	tempPrefix         = "$TEMP"
+	systemRootPrefix   = "$SYSTEMROOT"
+)
+
+// cutVarPrefix cuts a "$NAME" prefix off p when it names a whole path
+// component, so "$TEMP/x" matches "$TEMP" but "$TEMPLATES/x" does not.
+func cutVarPrefix(p, prefix string) (rest string, ok bool) {
+	rest, ok = strings.CutPrefix(p, prefix)
+	if !ok || (rest != "" && rest[0] != '/' && rest[0] != filepath.Separator) {
+		return "", false
+	}
+	return rest, true
+}
+
 // expandHome replaces a leading "~" with env.Home and a leading
-// "$USER_X_DIR" with env.UserXDir (no match when it is unknown).
+// "$USER_X_DIR" with env.UserXDir (no match when it is unknown). A leading
+// "$LOCALAPPDATA", "$TEMP" or "$SYSTEMROOT" is replaced the same way with the
+// Windows folder of that name — but only where there are Windows folders: on
+// Windows, or when Env carries LocalAppData (the tests run the Windows
+// catalog on every system). Elsewhere such a path stays the literal path it
+// always was.
 func (env Env) expandHome(p string) string {
 	if rest, ok := strings.CutPrefix(p, userXPrefix); ok {
 		if env.UserXDir == "" {
 			return filepath.Join("/nonexistent-user-x-dir", rest)
 		}
 		return filepath.Join(env.UserXDir, rest)
+	}
+	if env.LocalAppData != "" || runtime.GOOS == "windows" {
+		for _, v := range []struct{ prefix, dir string }{
+			{localAppDataPrefix, env.LocalAppData}, {tempPrefix, env.TmpDir}, {systemRootPrefix, env.SystemRoot},
+		} {
+			if rest, ok := cutVarPrefix(p, v.prefix); ok {
+				if v.dir == "" {
+					return filepath.Join("/nonexistent-env-dir", rest)
+				}
+				return filepath.Join(v.dir, rest)
+			}
+		}
 	}
 	if p == "~" {
 		return env.Home

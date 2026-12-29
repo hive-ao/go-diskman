@@ -4,12 +4,10 @@ package cleanup
 
 import (
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/syakuis/go-diskman/internal/diskusage"
@@ -161,8 +159,8 @@ func deviceOf(p string) uint64 {
 	if err != nil {
 		return 0
 	}
-	if st, ok := info.Sys().(*syscall.Stat_t); ok {
-		return uint64(st.Dev)
+	if dev, ok := statDev(info); ok {
+		return dev
 	}
 	return 0
 }
@@ -185,10 +183,12 @@ func removeContents(dir string, env Env) error {
 }
 
 // removeTree deletes p without following symlinks (a link is removed, its
-// target is not) and without descending into another filesystem. Entries
-// that vanish or cannot be removed for permission reasons are skipped, and
-// so is everything env excludes: kept reports that p still exists because
-// something inside it was left, so its parents must stay too.
+// target is not; on Windows that holds for junctions too) and without
+// descending into another filesystem. Entries that vanish or cannot be
+// removed for permission reasons are skipped, and so is everything env
+// excludes: kept reports that p still exists because something inside it was
+// left, so its parents must stay too. On Windows an entry another process
+// holds open is left the same way, and the rest of its folder is still deleted.
 func removeTree(p string, dev uint64, env Env) (kept bool, err error) {
 	if env.Exclude.Match(p) {
 		return true, nil
@@ -200,10 +200,10 @@ func removeTree(p string, dev uint64, env Env) (kept bool, err error) {
 		}
 		return false, err
 	}
-	if info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
-		return false, removeEntry(p, info, env)
+	if isLink(info) || !info.IsDir() {
+		return removeEntry(p, info, env)
 	}
-	if st, ok := info.Sys().(*syscall.Stat_t); ok && dev != 0 && uint64(st.Dev) != dev {
+	if d, ok := statDev(info); ok && dev != 0 && d != dev {
 		return true, nil // a mount point; never delete across filesystems
 	}
 	entries, err := os.ReadDir(p)
@@ -220,7 +220,10 @@ func removeTree(p string, dev uint64, env Env) (kept bool, err error) {
 	if kept {
 		return true, nil
 	}
-	return false, ignoreGone(os.Remove(p))
+	if err := os.Remove(p); err != nil {
+		return removeFailed(err)
+	}
+	return false, nil
 }
 
 // removeFile removes the single file or link p and reports its size to
@@ -230,19 +233,21 @@ func removeFile(p string, env Env) error {
 	if err != nil {
 		return ignoreGone(err)
 	}
-	return removeEntry(p, info, env)
+	_, err = removeEntry(p, info, env)
+	return err
 }
 
 // removeEntry removes the non-directory p, whose Lstat is info, and
-// reports its disk usage to env.OnRemoved once it is gone.
-func removeEntry(p string, info os.FileInfo, env Env) error {
+// reports its disk usage to env.OnRemoved once it is gone. kept reports that
+// p is still there because another process holds it (Windows only).
+func removeEntry(p string, info os.FileInfo, env Env) (kept bool, err error) {
 	if err := os.Remove(p); err != nil {
-		return ignoreGone(err)
+		return removeFailed(err)
 	}
 	if env.OnRemoved != nil {
 		env.OnRemoved(diskusage.FileDiskUsage(info))
 	}
-	return nil
+	return false, nil
 }
 
 func ignoreGone(err error) error {

@@ -72,6 +72,7 @@ func TestNoticeVHDXSilentOffWSL2(t *testing.T) {
 }
 
 func TestRootScanNoticeByMode(t *testing.T) {
+	skipOnWindows(t, "폴더 스캔은 Windows에서 아직 지원하지 않는다")
 	isolate(t)
 	fakePlatform(t, platform.Info{WSL2: true, Distro: "Ubuntu"})
 	dir := t.TempDir()
@@ -123,6 +124,7 @@ func TestRootScanNoticeByMode(t *testing.T) {
 }
 
 func TestRootScanNoNoticeOffWSL2(t *testing.T) {
+	skipOnWindows(t, "폴더 스캔은 Windows에서 아직 지원하지 않는다")
 	isolate(t)
 	fakePlatform(t, platform.Info{})
 	cmd := NewRootCmd()

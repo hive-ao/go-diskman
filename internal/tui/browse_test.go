@@ -1,5 +1,8 @@
 // @author Seok Kyun. Choi.
 // @since 2026-12-04
+
+//go:build !windows
+
 package tui
 
 import (

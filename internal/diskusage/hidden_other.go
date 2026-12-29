@@ -1,7 +1,7 @@
 // @author Seok Kyun. Choi.
 // @since 2026-12-02
 
-//go:build !darwin
+//go:build !darwin && !windows
 
 package diskusage
 

@@ -5,6 +5,7 @@ package output
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +21,7 @@ func staleSection() *StaleSection {
 		ICloud:    cleanup.ICloudSynced,
 		Items: []cleanup.Item{{
 			Rule:  &cleanup.Rule{ID: cleanup.StaleID, Name: "ubuntu.iso", Group: cleanup.GroupStale, Action: cleanup.ActionTrash, Reason: "오래됨"},
-			Paths: []string{"/h/Downloads/ubuntu.iso"}, Size: 4 << 30, Newest: newest, Status: cleanup.StatusInUse, Note: "실행 중인 프로세스가 사용 중",
+			Paths: []string{filepath.FromSlash("/h/Downloads/ubuntu.iso")}, Size: 4 << 30, Newest: newest, Status: cleanup.StatusInUse, Note: "실행 중인 프로세스가 사용 중",
 		}},
 	}
 }
@@ -28,8 +29,8 @@ func staleSection() *StaleSection {
 func TestRenderResultTrashedSeparate(t *testing.T) {
 	results := []cleanup.Result{
 		{ID: "go-build-cache", Outcome: "ok", Freed: 3 << 20},
-		{ID: cleanup.StaleID, Paths: []string{"/h/Downloads/ubuntu.iso"}, Outcome: cleanup.OutcomeTrashed, Trashed: 4 << 30},
-		{ID: cleanup.StaleID, Paths: []string{"/h/Downloads/busy.img"}, Outcome: "skipped", Reason: "실행 중인 프로세스가 사용 중"},
+		{ID: cleanup.StaleID, Paths: []string{filepath.FromSlash("/h/Downloads/ubuntu.iso")}, Outcome: cleanup.OutcomeTrashed, Trashed: 4 << 30},
+		{ID: cleanup.StaleID, Paths: []string{filepath.FromSlash("/h/Downloads/busy.img")}, Outcome: "skipped", Reason: "실행 중인 프로세스가 사용 중"},
 	}
 	for goos, hint := range map[string]string{
 		"darwin": "Finder에서 휴지통을 비워야 공간이 생김",
@@ -75,7 +76,7 @@ func TestRenderResultTrashedSeparate(t *testing.T) {
 
 func TestWriteCleanListStaleHuman(t *testing.T) {
 	var buf bytes.Buffer
-	if err := WriteCleanListStale(&buf, FormatHuman, cleanItems(), staleSection(), 0, nil, nil, "/h"); err != nil {
+	if err := WriteCleanListStale(&buf, FormatHuman, cleanItems(), staleSection(), 0, nil, nil, homeDir); err != nil {
 		t.Fatal(err)
 	}
 	out := buf.String()
@@ -96,7 +97,7 @@ func TestWriteCleanListStaleHuman(t *testing.T) {
 	empty.Items = nil
 	for _, s := range []*StaleSection{empty, nil} {
 		buf.Reset()
-		if err := WriteCleanListStale(&buf, FormatHuman, cleanItems(), s, 0, nil, nil, "/h"); err != nil {
+		if err := WriteCleanListStale(&buf, FormatHuman, cleanItems(), s, 0, nil, nil, homeDir); err != nil {
 			t.Fatal(err)
 		}
 		if strings.Contains(buf.String(), "오래되고 큰 항목") {
@@ -107,7 +108,7 @@ func TestWriteCleanListStaleHuman(t *testing.T) {
 
 func TestWriteCleanListStaleJSON(t *testing.T) {
 	var buf bytes.Buffer
-	if err := WriteCleanListStale(&buf, FormatJSON, cleanItems(), staleSection(), 0, nil, nil, "/h"); err != nil {
+	if err := WriteCleanListStale(&buf, FormatJSON, cleanItems(), staleSection(), 0, nil, nil, homeDir); err != nil {
 		t.Fatal(err)
 	}
 	var data CleanListData

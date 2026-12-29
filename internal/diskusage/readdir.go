@@ -153,15 +153,21 @@ func walkDir(path string, d fs.DirEntry, fn fs.WalkDirFunc) error {
 // time limited: components without wildcards are checked with Lstat and only
 // wildcard components list a directory. Results are sorted. Directories that
 // cannot be listed contribute no matches.
+//
+// On Windows the volume ("C:", `\\server\share`) is split off first and kept
+// as the root: without it "C:" would be read as a path relative to the
+// current directory of drive C. Elsewhere the volume name is empty and
+// nothing changes.
 func Glob(pattern string) []string {
-	parts := strings.Split(pattern, string(filepath.Separator))
+	vol := filepath.VolumeName(pattern)
+	parts := strings.Split(pattern[len(vol):], string(filepath.Separator))
 	cur := []string{""}
 	if parts[0] != "" {
-		cur = []string{"."}
+		cur = []string{vol + "."}
 	}
 	for i, part := range parts {
 		if part == "" && i == 0 {
-			cur = []string{string(filepath.Separator)}
+			cur = []string{vol + string(filepath.Separator)}
 			continue
 		}
 		if part == "" {

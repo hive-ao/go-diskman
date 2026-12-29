@@ -17,13 +17,16 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// 기본 규칙은 OS별 파일이다: default.yaml은 darwin, linux.yaml은 linux.
+// 기본 규칙은 OS별 파일이다: default.yaml은 darwin, linux.yaml은 linux, windows.yaml은 windows.
 //
 //go:embed rules/default.yaml
 var darwinRules []byte
 
 //go:embed rules/linux.yaml
 var linuxRules []byte
+
+//go:embed rules/windows.yaml
+var windowsRules []byte
 
 // builtinRulesFor returns the builtin catalog for goos; an OS without a
 // catalog gets an empty one.
@@ -33,6 +36,8 @@ func builtinRulesFor(goos string) []byte {
 		return darwinRules
 	case "linux":
 		return linuxRules
+	case "windows":
+		return windowsRules
 	}
 	return nil
 }

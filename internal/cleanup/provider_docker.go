@@ -9,14 +9,24 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 )
 
 // dockerNote is shown on every Docker item: Docker Desktop keeps its data
 // in a sparse VM disk image, so space reclaimed inside the VM may reach
-// macOS only later.
-const dockerNote = "Docker 회수분은 macOS 여유 공간에 늦게 반영될 수 있음"
+// the drive only later.
+var dockerNote = dockerNoteFor(runtime.GOOS)
+
+// dockerNoteFor is the note for goos: the macOS wording everywhere but
+// Windows, whose Docker Desktop (WSL2) disk does not shrink by itself.
+func dockerNoteFor(goos string) string {
+	if goos == "windows" {
+		return "Docker Desktop(WSL2)의 가상 디스크는 지운 만큼 드라이브 여유가 바로 늘지 않을 수 있음"
+	}
+	return "Docker 회수분은 macOS 여유 공간에 늦게 반영될 수 있음"
+}
 
 // dockerProvider measures one `docker system df` row's reclaimable space
 // and reclaims it with one prune command. It never touches volumes.

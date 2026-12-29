@@ -21,6 +21,9 @@ func GroupTitle(g cleanup.Group) string {
 	case cleanup.GroupSafe:
 		return "지워도 되는 것"
 	case cleanup.GroupManual:
+		if runtime.GOOS == "windows" {
+			return "사람이 직접 칠 명령 (관리자 권한 영역 — diskman은 지우지 않음)"
+		}
 		return "사람이 직접 칠 명령 (sudo 영역 — diskman은 지우지 않음)"
 	case cleanup.GroupStale:
 		return "오래되고 큰 항목 — 규칙 없음, 직접 판단"
@@ -159,7 +162,7 @@ func BlockedDirs(paths []string, home string) []string {
 	out := make([]string, 0, len(paths))
 	for _, p := range paths {
 		if rest, ok := strings.CutPrefix(p, home+string(filepath.Separator)); ok && home != "" {
-			p = "~/" + rest
+			p = "~/" + filepath.ToSlash(rest)
 		}
 		out = append(out, p)
 	}
@@ -324,8 +327,8 @@ func WriteUnruled(w io.Writer, unruled []cleanup.Discovered, home string) {
 }
 
 func shortHome(p, home string) string {
-	if rest, ok := strings.CutPrefix(p, home+"/"); ok {
-		return "~/" + rest
+	if rest, ok := strings.CutPrefix(p, home+string(filepath.Separator)); ok {
+		return "~/" + filepath.ToSlash(rest)
 	}
 	return p
 }

@@ -73,6 +73,7 @@ func trashFixture(t *testing.T) (cleanup.Env, *dirTrasher, cleanup.Item, cleanup
 }
 
 func TestDeleteItemsTrashesStale(t *testing.T) {
+	skipOnWindows(t, "stale(오래되고 큰 항목)은 Windows에서 아직 지원하지 않는다")
 	env, trasher, rule, stale, opts := trashFixture(t)
 	trash := &staleTrash{opts: opts, covered: []cleanup.Item{rule}, gate: func() error { return nil }}
 
@@ -122,6 +123,7 @@ func TestDeleteItemsTrashesStale(t *testing.T) {
 }
 
 func TestDeleteItemsWithoutTrashSkipsStale(t *testing.T) {
+	skipOnWindows(t, "stale(오래되고 큰 항목)은 Windows에서 아직 지원하지 않는다")
 	env, trasher, _, stale, _ := trashFixture(t)
 	run, err := deleteItems(&bytes.Buffer{}, []cleanup.Item{stale}, env, nil, false, true, nil)
 	if err != nil {

@@ -47,6 +47,7 @@ func TestTrashBrowseMovesFileAndFolder(t *testing.T) {
 }
 
 func TestTrashBrowseRefusesGuardedPaths(t *testing.T) {
+	skipOnWindows(t, "stale(오래되고 큰 항목)은 Windows에서 아직 지원하지 않는다")
 	env, trasher := browseEnv(t)
 	appData := filepath.Join(env.Home, staleHomeForbidden(runtime.GOOS)[0], "app", "state.db")
 	mkfile(t, appData, 4096)

@@ -1,7 +1,7 @@
 // @author Seok Kyun. Choi.
 // @since 2026-11-08
 
-//go:build !linux
+//go:build !linux && !windows
 
 package cleanup
 

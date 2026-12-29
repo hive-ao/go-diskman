@@ -5,13 +5,25 @@ package cleanup
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
 
+// onThisSystem puts a rooted Unix-style test path on a drive where the system
+// has drives: Windows paths always carry one, and a rooted pattern without
+// one could never match (checkPattern refuses it). Elsewhere it is the path.
+func onThisSystem(p string) string {
+	if runtime.GOOS == "windows" && strings.HasPrefix(p, "/") {
+		return "C:" + p
+	}
+	return p
+}
+
 func TestExcluderMatch(t *testing.T) {
-	home := "/Users/u"
+	home := onThisSystem("/Users/u")
 	tests := []struct {
 		name     string
 		patterns []string
@@ -36,11 +48,15 @@ func TestExcluderMatch(t *testing.T) {
 		{"unrelated path", []string{".git", "~/x"}, home + "/Library/Logs/a.log", false},
 	}
 	for _, tt := range tests {
-		ex, err := NewExcluder(tt.patterns, home)
+		patterns := make([]string, len(tt.patterns))
+		for i, p := range tt.patterns {
+			patterns[i] = onThisSystem(p)
+		}
+		ex, err := NewExcluder(patterns, home)
 		if err != nil {
 			t.Fatalf("%s: %v", tt.name, err)
 		}
-		if got := ex.Match(tt.path); got != tt.want {
+		if got := ex.Match(onThisSystem(tt.path)); got != tt.want {
 			t.Errorf("%s: Match(%q) = %v, want %v", tt.name, tt.path, got, tt.want)
 		}
 	}
@@ -66,6 +82,7 @@ func TestExcluderNilAndEmpty(t *testing.T) {
 }
 
 func TestExcluderFollowsSymlinks(t *testing.T) {
+	needSymlinks(t)
 	env := testEnv(t)
 	real := filepath.Join(env.Home, "real")
 	mkfile(t, filepath.Join(real, "f"), 10)
@@ -175,7 +192,7 @@ func TestCollectFiles(t *testing.T) {
 	mkfile(t, filepath.Join(root, "ver2", "deep", "old2.log"), 8192)
 	mkfile(t, filepath.Join(root, "skip", "gone.log"), 8192)
 	for _, p := range []string{"ver1/old.log", "ver1/data.txt", "ver2/deep/old2.log", "skip/gone.log"} {
-		if err := os.Chtimes(filepath.Join(root, p), old, old); err != nil {
+		if err := chtimes(filepath.Join(root, p), old, old); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -206,12 +223,13 @@ func TestCollectFiles(t *testing.T) {
 }
 
 func TestCollectFilesIgnoresSymlinks(t *testing.T) {
+	needSymlinks(t)
 	env := testEnv(t)
 	root := filepath.Join(env.Home, "logs")
 	outside := filepath.Join(env.Home, "Documents", "precious.log")
 	mkfile(t, outside, 8192)
 	old := time.Now().Add(-30 * 24 * time.Hour)
-	_ = os.Chtimes(outside, old, old)
+	_ = chtimes(outside, old, old)
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -235,14 +253,14 @@ func TestDeleteFilesRechecksEachFile(t *testing.T) {
 	old := time.Now().Add(-30 * 24 * time.Hour)
 	for _, f := range []string{"a.log", "b.log", "c.log", "d.log"} {
 		mkfile(t, filepath.Join(root, f), 8192)
-		_ = os.Chtimes(filepath.Join(root, f), old, old)
+		_ = chtimes(filepath.Join(root, f), old, old)
 	}
 	items, _ := Collect([]Rule{*filesRule()}, env, nil)
 	if len(items) != 1 || len(items[0].Paths) != 4 {
 		t.Fatalf("items = %+v", items)
 	}
 	now := time.Now()
-	_ = os.Chtimes(filepath.Join(root, "b.log"), now, now) // written to after listing
+	_ = chtimes(filepath.Join(root, "b.log"), now, now) // written to after listing
 	env.Exclude, _ = NewExcluder([]string{"c.log"}, env.Home)
 	_ = os.Remove(filepath.Join(root, "d.log")) // vanished
 
@@ -270,7 +288,7 @@ func TestInUseFilesAreKeptOthersDeleted(t *testing.T) {
 	old := time.Now().Add(-30 * 24 * time.Hour)
 	for _, f := range []string{"open.log", "idle.log"} {
 		mkfile(t, filepath.Join(root, f), 8192)
-		_ = os.Chtimes(filepath.Join(root, f), old, old)
+		_ = chtimes(filepath.Join(root, f), old, old)
 	}
 	items, _ := Collect([]Rule{*filesRule()}, env, nil)
 
@@ -292,7 +310,7 @@ func TestDedupeFilesItemLosesOnlyCoveredFiles(t *testing.T) {
 	mkfile(t, filepath.Join(root, "dirA", "a.log"), 8192)
 	mkfile(t, filepath.Join(root, "dirB", "b.log"), 8192)
 	for _, p := range []string{"dirA/a.log", "dirB/b.log"} {
-		_ = os.Chtimes(filepath.Join(root, p), old, old)
+		_ = chtimes(filepath.Join(root, p), old, old)
 	}
 	rules := []Rule{
 		{ID: "dir", Group: GroupSafe, Action: ActionRemove, Paths: []string{"~/logs/dirA"}},
@@ -422,6 +440,7 @@ func TestDiscoverLogsTempLeavesOutCaches(t *testing.T) {
 // /private/var): "~/…" in clean.exclude must still hit the resolved candidate
 // paths that stale collection and the pre-trash re-check work with.
 func TestExcludeTildeWithSymlinkedHome(t *testing.T) {
+	needSymlinks(t)
 	base := realPath(t.TempDir())
 	realHome := filepath.Join(base, "real")
 	if err := os.MkdirAll(realHome, 0o755); err != nil {

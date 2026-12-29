@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
-	"syscall"
 	"time"
 
 	"github.com/syakuis/go-diskman/internal/diskusage"
@@ -27,6 +26,11 @@ const (
 	// StaleID is the rule ID every stale item carries.
 	StaleID = "stale"
 )
+
+// ErrStaleUnsupported is why StaleRoots refuses on a system that has no stale
+// search yet (Windows). It is a state, not a fault: a caller that did not ask
+// for stale paths skips the group without a word.
+var ErrStaleUnsupported = errors.New("Windows에서는 오래되고 큰 항목(stale)을 아직 지원하지 않음")
 
 // StaleSkipReason is why Delete leaves stale items alone: they only ever go
 // to the trash, through TrashStale.
@@ -135,7 +139,19 @@ func StaleRoots(paths []string, env Env) ([]string, error) {
 	return staleRoots(paths, env, runtime.GOOS)
 }
 
+// StaleSupported reports whether this system has a stale search at all. Where it
+// has none (Windows) the stale group, and its settings with it, are not worth a
+// word to the person: there is nothing they could fix.
+func StaleSupported() bool { return staleSupportedOn(runtime.GOOS) }
+
+func staleSupportedOn(goos string) bool { return goos != "windows" }
+
 func staleRoots(paths []string, env Env, goos string) ([]string, error) {
+	// The forbidden lists above are Unix paths, and the trash move is not
+	// written for Windows yet: refuse rather than judge a Windows path by them.
+	if !staleSupportedOn(goos) {
+		return nil, ErrStaleUnsupported
+	}
 	var reals []string
 	for _, p := range paths {
 		full := env.expandHome(p)
@@ -357,14 +373,6 @@ func (w *staleWalk) item(path string, agg staleAgg) Item {
 		it.Note = fmt.Sprintf("%s (제외·규칙 항목 %d곳을 뺀 크기)", StaleHoldsExcluded, agg.skipped)
 	}
 	return it
-}
-
-func statDev(info fs.FileInfo) (uint64, bool) {
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return 0, false
-	}
-	return uint64(st.Dev), true
 }
 
 // MarkStaleInUse marks stale items as in use when an open file lies under

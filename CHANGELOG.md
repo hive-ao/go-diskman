@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-29
+- clean: Windows 네이티브에서 `diskman clean`을 쓴다(폴더 스캔·`-i`·`mem`·stale은 안내만). 같은 id는 macOS·Linux와 같은 그룹인 `rules/windows.yaml`, junction·reparse point 거부, 열린 파일·명령줄 경로로 사용 중 판정, `clean.exclude` Windows 경로 대응. macOS·Linux 동작은 그대로(유닉스 코드는 `*_unix.go`로 이동). 자세한 내용은 `changelog/20261229.md`.
+
 ## 2026-12-04
 - scan: `diskman -i`가 스캔 결과를 저장해 다음 `-i`를 스캔 없이 열고 「N분 전 스캔」을 보인다. `r` 지금 폴더·`R` 전체 다시 스캔, `-i --rescan`. 자세한 내용은 `changelog/20261204.md`.
 - scan: 대화형 탐색 `diskman -i` — 폴더를 드나들며 보고 담은 것을 휴지통으로만 옮긴다(기록 id `browse`, outcome `trashed`). 자세한 내용은 `changelog/20261204.md`.

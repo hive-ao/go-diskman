@@ -364,7 +364,10 @@ func parseStaleFlags(cmd *cobra.Command, opts cleanOptions, env cleanup.Env) (st
 // returns nil when the stale group is not to be scanned; a non-empty warning
 // says the settings could not be used, which locks the stale group only.
 func resolveStale(f staleFlags, env cleanup.Env) (*cleanup.StaleOptions, string) {
-	if f.off {
+	if f.off || !cleanup.StaleSupported() {
+		// Where there is no stale search the settings are not read either: a
+		// fault in them would be warned about on every run for a feature that is
+		// not there. (Never taken on macOS and Linux.)
 		return nil, ""
 	}
 	cfg, err := config.LoadStale(env.ConfigDir)

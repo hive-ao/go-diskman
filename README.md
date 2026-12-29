@@ -19,16 +19,18 @@
 - `diskman clean`: 지워도 되는 캐시·앱 데이터를 "지워도 되는 것 / 확인이 필요한 것"으로 나눠 보여 주고,
   체크리스트에서 고른 것만 지운다.
 - macOS와 WSL2(Linux)에서 돈다 — WSL에서는 Linux 기본 규칙·`/proc` 메모리를 쓰고, WSL2면 vhdx 공간 회수 안내를 붙인다([docs/design-wsl.md](docs/design-wsl.md)).
+  Windows(amd64)에서는 `diskman clean`만 쓸 수 있다([docs/design-windows.md](docs/design-windows.md), 아래 「Windows」).
 
 ## 기술 스택
 
-Go, `spf13/cobra`, `golang.org/x/sys/unix`, `gopkg.in/yaml.v3`, `charmbracelet/bubbletea`
+Go, `spf13/cobra`, `golang.org/x/sys`(unix·windows), `gopkg.in/yaml.v3`, `charmbracelet/bubbletea`
 
 ## 설치 (릴리스 바이너리)
 
 [Releases](https://github.com/hive-ao/go-diskman/releases)에 `diskman-<os>-<arch>`(darwin·linux × arm64·amd64)와 `checksums.txt`가 있다.
 태그(`vX.Y.Z`)를 push하면 `.github/workflows/release.yml`이 빌드해 올리고, 버전 번호(태그)는 사람이 정한다. 이미 있는 태그를
 다시 빌드하려면 Actions의 `release`를 `tag` 입력과 함께 수동 실행한다. 라이선스는 MIT([LICENSE](LICENSE)).
+Windows 바이너리는 릴리스에 아직 없다 — 소스에서 빌드한다(아래 「Windows」).
 
 ```bash
 curl -fsSL -o diskman https://github.com/hive-ao/go-diskman/releases/latest/download/diskman-darwin-arm64
@@ -123,6 +125,28 @@ diskman clean --yes --only go-build-cache --format json   # 삭제 결과를 JSO
   설정을 읽지 못하면(오타 등) 삭제하지 않고 목록만 보여 준다. 문법은 [docs/design-clean.md](docs/design-clean.md) 「제외」.
   Docker가 응답하지 않으면 그 항목만 「확인 불가」로 남기고 나머지는 그대로 보여 준다. `command_timeout` 형식이 틀리면 경고하고 기본값을 쓴다.
 
+### Windows
+
+Windows(amd64)에서는 `diskman clean`만 쓸 수 있다. 폴더 스캔(`diskman [경로]`)·`-i`·`mem`·오래되고 큰 항목(stale)은 아직 없어서
+안내만 하고 끝난다.
+
+```powershell
+go build -o diskman.exe ./cmd         # Git Bash라면 ./build.sh → dist/diskman-windows-amd64.exe
+.\diskman.exe clean --dry-run         # 목록만
+.\diskman.exe clean                   # 체크리스트에서 골라 삭제 (Windows Terminal·PowerShell·cmd)
+.\diskman.exe clean --yes --only npm-cache,go-build-cache
+```
+
+- 규칙은 `internal/cleanup/rules/windows.yaml`이고, 같은 id는 macOS·Linux와 같은 그룹이다(`go-mod-cache`·`tmp-old`는 review).
+  규칙 경로의 `$LOCALAPPDATA`·`$TEMP`는 `%LOCALAPPDATA%`·`%LOCALAPPDATA%\Temp`를 뜻한다.
+- 설정·사용자 규칙·기록은 유닉스와 같은 이름이다 — `~\.config\diskman\config.yaml`·`rules.yaml`, `~\.local\state\diskman\clean-history.jsonl`.
+- 쓰는 중인 항목은 선택·삭제하지 않는다. 다른 프로세스가 연 파일·폴더, 실행 중인 프로세스의 명령줄에 적힌 경로(npx로 띄운 서버·Gradle 데몬),
+  실행 파일이 그 기준이다. 관리자 권한으로 뜬 프로세스는 볼 수 없다.
+- junction·심볼릭 링크는 따라가지도, 지우는 대상으로 삼지도 않는다(링크 자체만 지운다). 관리자 권한이 필요한 곳(`C:\Windows\Temp`,
+  Windows Update 다운로드)과 WSL 스왑 파일은 지우지 않고 크기와 사람이 칠 PowerShell 명령만 보인다.
+- 크기는 논리 크기다(희소·압축 파일은 실제보다 크게 보임). 하드링크가 함께 쓰는 몫은 세지 않는다.
+- Git Bash(mintty)는 콘솔이 아니라서 터미널로 인식되지 않을 수 있다 — 그러면 체크리스트 대신 목록만 나온다. Windows Terminal이나 PowerShell에서 실행한다.
+
 ## 메모리 (`diskman mem`)
 
 ```bash
@@ -174,3 +198,4 @@ ln -s "$(pwd)/skills/diskman" ~/.claude/skills/diskman
 - [docs/design-clean.md](docs/design-clean.md) — `clean`의 규칙 형식, 안전장치, 기본 규칙 목록
 - [docs/design-agent.md](docs/design-agent.md) — `--agent` 규약, 삭제 차단, 종료 기록
 - [docs/design-mem.md](docs/design-mem.md) — `mem` 조회·종료 설계
+- [docs/design-windows.md](docs/design-windows.md) — Windows 네이티브 `clean`: 범위, 안전장치, 사용 중 판정, 규칙

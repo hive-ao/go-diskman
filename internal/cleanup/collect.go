@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/syakuis/go-diskman/internal/diskusage"
@@ -588,7 +587,7 @@ func dedupe(items []Item, env Env) []Item {
 // insideAny reports whether any path lies inside, or is, one of the roots.
 func insideAny(paths []string, roots map[string]bool) bool {
 	for _, p := range paths {
-		for q := p; q != "/" && q != "."; q = filepath.Dir(q) {
+		for q := p; !isTopPath(q); q = filepath.Dir(q) {
 			if roots[q] {
 				return true
 			}
@@ -610,7 +609,7 @@ func (it Item) Location(home string) string {
 	}
 	if home != "" {
 		if rest, ok := strings.CutPrefix(p, home+string(filepath.Separator)); ok {
-			return "~/" + rest
+			return "~/" + filepath.ToSlash(rest)
 		}
 	}
 	return p
@@ -620,7 +619,7 @@ func (it Item) Location(home string) string {
 func commonDir(paths []string) string {
 	dir := filepath.Dir(paths[0])
 	for _, p := range paths[1:] {
-		for dir != "/" && dir != "." && !within(p, dir) {
+		for !isTopPath(dir) && !within(p, dir) {
 			dir = filepath.Dir(dir)
 		}
 	}
@@ -689,7 +688,7 @@ func discover(env Env, items []Item, withCaches bool) []Discovered {
 		}
 	}
 	isCovered := func(p string) bool {
-		for q := p; q != "/" && q != "."; q = filepath.Dir(q) {
+		for q := p; !isTopPath(q); q = filepath.Dir(q) {
 			if covered[q] {
 				return true
 			}
@@ -805,8 +804,8 @@ func walkForLogsAndTemp(root string, env Env, isCovered func(string) bool, deadl
 		if err != nil {
 			return false
 		}
-		st, ok := info.Sys().(*syscall.Stat_t)
-		return !ok || uint64(st.Dev) == rootDev
+		dev, ok := statDev(info)
+		return !ok || dev == rootDev
 	}
 	skipRel := map[string]bool{}
 	if root == env.Home {

@@ -22,6 +22,10 @@ type Usage struct {
 // FileDiskUsage is the disk space info occupies, in blocks (see diskUsage).
 func FileDiskUsage(info os.FileInfo) int64 { return diskUsage(info) }
 
+// TimeOf is the time info counts as last changed when its age is judged: the
+// modification time, and on Windows the later of the write and the creation time.
+func TimeOf(info os.FileInfo) time.Time { return timeOf(info) }
+
 var (
 	mountsOnce   sync.Once
 	cachedMounts map[string]bool
@@ -50,8 +54,8 @@ func MeasureSkipping(path string, skip func(path string) bool) (Usage, error) {
 		if !fi.IsDir() {
 			u.Size += diskUsage(fi)
 		}
-		if fi.ModTime().After(u.Newest) {
-			u.Newest = fi.ModTime()
+		if t := timeOf(fi); t.After(u.Newest) {
+			u.Newest = t
 		}
 		return false
 	})
@@ -64,7 +68,7 @@ func MeasureSkipping(path string, skip func(path string) bool) (Usage, error) {
 func NewerThan(path string, cutoff time.Time) bool {
 	found := false
 	_ = walk(path, func(fi fs.FileInfo) bool {
-		found = fi.ModTime().After(cutoff)
+		found = timeOf(fi).After(cutoff)
 		return found
 	})
 	return found
@@ -79,7 +83,7 @@ func ActiveShallow(path string, cutoff time.Time, depth int) bool {
 	if err != nil {
 		return false
 	}
-	if info.ModTime().After(cutoff) || info.Mode()&fs.ModeSocket != 0 {
+	if timeOf(info).After(cutoff) || info.Mode()&fs.ModeSocket != 0 {
 		return true
 	}
 	if depth <= 0 || !info.IsDir() || IsBlocked(path) {

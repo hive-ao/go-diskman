@@ -38,6 +38,7 @@ func staleOpts(roots ...string) StaleOptions {
 }
 
 func TestStalePathForbidden(t *testing.T) {
+	skipOnWindows(t, "stale(오래되고 큰 항목)은 Windows에서 아직 지원하지 않는다")
 	env := staleEnv(t)
 	home := env.Home
 	orig := isMountPoint
@@ -117,6 +118,7 @@ func TestStalePathsDedupeNested(t *testing.T) {
 }
 
 func TestCollectStaleStopsAtOldItem(t *testing.T) {
+	skipOnWindows(t, "stale(오래되고 큰 항목)은 Windows에서 아직 지원하지 않는다")
 	env := staleEnv(t)
 	root := filepath.Join(env.Home, "Downloads")
 	mkfile(t, filepath.Join(root, "old-project", "src", "big.bin"), 64*1024)
@@ -183,7 +185,7 @@ func TestCollectStaleSkipsRuleMatchedPath(t *testing.T) {
 	// A fresh file inside the rule-matched path does not make the rest young.
 	mkfile(t, filepath.Join(mod, "fresh.bin"), 10)
 	touchTree(t, filepath.Join(root, "pkg", "sumdb"), time.Now().Add(-400*24*time.Hour))
-	if err := os.Chtimes(filepath.Join(root, "pkg"), time.Now().Add(-400*24*time.Hour), time.Now().Add(-400*24*time.Hour)); err != nil {
+	if err := chtimes(filepath.Join(root, "pkg"), time.Now().Add(-400*24*time.Hour), time.Now().Add(-400*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	items, _ = CollectStale(staleOpts(root), covered, env)
@@ -228,6 +230,7 @@ func TestCollectStaleRespectsExclude(t *testing.T) {
 }
 
 func TestCollectStaleUnreadableDirIsNotOld(t *testing.T) {
+	skipOnWindows(t, "stale(오래되고 큰 항목)은 Windows에서 아직 지원하지 않는다")
 	if os.Getuid() == 0 {
 		t.Skip("root reads everything")
 	}
@@ -249,6 +252,7 @@ func TestCollectStaleUnreadableDirIsNotOld(t *testing.T) {
 }
 
 func TestCollectStaleSkipsMissingAndUnreadableRoot(t *testing.T) {
+	skipOnWindows(t, "stale(오래되고 큰 항목)은 Windows에서 아직 지원하지 않는다")
 	if os.Getuid() == 0 {
 		t.Skip("root reads everything")
 	}
@@ -314,6 +318,7 @@ func TestDeleteRefusesStaleItem(t *testing.T) {
 }
 
 func TestStaleICloudWarning(t *testing.T) {
+	skipOnWindows(t, "stale(오래되고 큰 항목)은 Windows에서 아직 지원하지 않는다")
 	env := staleEnv(t)
 	home := env.Home
 	docs := filepath.Join(home, "Documents")

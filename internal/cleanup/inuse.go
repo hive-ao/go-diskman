@@ -21,7 +21,8 @@ func parseLsof(out []byte) []string {
 // MarkInUse marks ready items as StatusInUse when any open file lies under
 // one of their paths. If the open-file lookup failed (lsofErr != nil), items tied to an app
 // are marked in use, so the failure skips deletions rather than risking a
-// running app's cache.
+// running app's cache. Where holdAllWhenLookupFails is set (Windows) every
+// path item is held back, app or not.
 func MarkInUse(items []Item, openFiles []string, lsofErr error) {
 	for i := range items {
 		it := &items[i]
@@ -31,7 +32,7 @@ func MarkInUse(items []Item, openFiles []string, lsofErr error) {
 			continue
 		}
 		if lsofErr != nil {
-			if it.App != "" {
+			if it.App != "" || holdAllWhenLookupFails {
 				it.Status = StatusInUse
 				it.Note = "사용 여부를 확인할 수 없어 건너뜀"
 			}

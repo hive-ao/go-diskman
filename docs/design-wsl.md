@@ -5,8 +5,10 @@ diskman을 Windows의 WSL2 배포판 안에서 Linux 바이너리로 쓴다 — 
 
 ## 비목표
 
-- Windows 네이티브(`diskman.exe`). `GOOS=windows`는 `scan.go`(`syscall.Stat_t`)·`volume.go`(`unix.Statfs`)에서 빌드되지 않고, 그대로 둔다.
-- WSL 밖(Windows 쪽 `C:`·`/mnt/c`)의 정리. `/mnt/c`는 다른 장치라 트리 스캔도 넘지 않는다(마운트 경계, `docs/design.md`).
+- Windows 네이티브(`diskman.exe`)의 폴더 스캔·`-i`·`mem`. 이 문서를 쓴 2026-11-08에는 Windows 네이티브 전체가 비목표였고,
+  **`clean`만** 2026-12-29 사람 결정으로 지원하게 됐다([design-windows.md](design-windows.md)).
+- WSL 안에서 Windows 쪽(`C:`·`/mnt/c`)을 정리하는 일. `/mnt/c`는 다른 장치라 트리 스캔도 넘지 않는다(마운트 경계, `docs/design.md`).
+  Windows 쪽은 Windows에서 돌린 `diskman.exe clean`이 맡는다.
 - vhdx를 diskman이 줄이는 것. Windows 쪽 명령이라 사람에게 명령만 건넨다.
 
 ## 판별

@@ -5,6 +5,7 @@ package memusage
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -73,6 +74,9 @@ func TestParseStatusPssBtime(t *testing.T) {
 }
 
 func TestProcSystem(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("/proc는 Linux에만 있고, 가짜 /proc는 심볼릭 링크를 만들어야 한다")
+	}
 	root := t.TempDir()
 	write := func(rel, data string) {
 		p := filepath.Join(root, rel)

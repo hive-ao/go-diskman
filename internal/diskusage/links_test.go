@@ -6,12 +6,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
 // link makes newPath a hard link to oldPath, creating its directory.
 func link(t *testing.T, oldPath, newPath string) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows는 하드링크 공유 몫을 세지 않는다(스캔은 아직 미지원)")
+	}
 	if err := os.MkdirAll(filepath.Dir(newPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -192,6 +196,9 @@ func TestBuildTreeCountsPermissionDenied(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads everything; nothing is denied")
 	}
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows에는 chmod 000이 없다")
+	}
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "open", "f.bin"), 100)
 	locked := filepath.Join(dir, "top", "locked")
@@ -214,6 +221,9 @@ func TestBuildTreeCountsPermissionDenied(t *testing.T) {
 }
 
 func TestParentPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("parentPath는 유닉스 경로용(스캔은 아직 미지원)")
+	}
 	cases := []struct {
 		in, want string
 		ok       bool
@@ -232,6 +242,9 @@ func TestParentPath(t *testing.T) {
 }
 
 func TestIsMountRoot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows의 마운트 루트는 mounts_windows_test.go가 본다")
+	}
 	if !isMountRoot("/") {
 		t.Error(`isMountRoot("/") = false, want true`)
 	}

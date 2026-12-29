@@ -13,6 +13,7 @@ import (
 // fakeBin puts an executable shell script named name first on PATH.
 func fakeBin(t *testing.T, name, script string) string {
 	t.Helper()
+	skipOnWindows(t, "셸 스크립트로 만든 가짜 실행 파일은 유닉스 전용(Windows는 timeout_windows_test.go)")
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
 		t.Fatal(err)

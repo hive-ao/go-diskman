@@ -48,6 +48,7 @@ func TestCollectManualNameGlobCountsOnlyMatches(t *testing.T) {
 }
 
 func TestCollectManualPermissionDeniedIsMinimum(t *testing.T) {
+	skipOnWindows(t, "Windows에는 chmod 000이 없다")
 	if os.Geteuid() == 0 {
 		t.Skip("root reads everything")
 	}
@@ -67,6 +68,7 @@ func TestCollectManualPermissionDeniedIsMinimum(t *testing.T) {
 }
 
 func TestCollectManualUnreadableHasNoSize(t *testing.T) {
+	skipOnWindows(t, "Windows에는 chmod 000이 없다")
 	if os.Geteuid() == 0 {
 		t.Skip("root reads everything")
 	}

@@ -57,6 +57,7 @@ func TestKillFailure(t *testing.T) {
 }
 
 func TestMemKillRejectsBadRequestsAsUsage(t *testing.T) {
+	skipOnWindows(t, "mem은 Windows에서 지원하지 않는다")
 	isolate(t)
 	for _, args := range [][]string{
 		{"mem", "kill"},
@@ -81,6 +82,7 @@ func TestMemKillUnknownAppIsFailedNotUsage(t *testing.T) {
 }
 
 func TestMemAgentOverview(t *testing.T) {
+	skipOnWindows(t, "mem은 Windows에서 지원하지 않는다")
 	isolate(t)
 	code, out := exitCodeOf(t, "--agent", "mem", "--top", "3")
 	if code != cliutil.ExitOK {
@@ -101,6 +103,7 @@ func TestMemAgentOverview(t *testing.T) {
 // The only process this test targets is a sleep it started itself, and the
 // dry run must leave it running.
 func TestMemKillDryRunLeavesProcessAlone(t *testing.T) {
+	skipOnWindows(t, "mem은 Windows에서 지원하지 않는다")
 	isolate(t)
 	child := exec.Command("sleep", "60")
 	if err := child.Start(); err != nil {
@@ -128,6 +131,7 @@ func TestMemKillDryRunLeavesProcessAlone(t *testing.T) {
 }
 
 func TestMemKillWithoutTerminalNeedsYes(t *testing.T) {
+	skipOnWindows(t, "mem은 Windows에서 지원하지 않는다")
 	isolate(t)
 	child := exec.Command("sleep", "60")
 	if err := child.Start(); err != nil {
@@ -169,6 +173,7 @@ func useAllowFile(t *testing.T, content string) {
 // Agent-mode kill is closed unless the allow file lists "mem kill"; the
 // test's own sleep child must survive the refusal.
 func TestMemKillAgentNotAllowedByDefault(t *testing.T) {
+	skipOnWindows(t, "mem은 Windows에서 지원하지 않는다")
 	isolate(t)
 	if os.Geteuid() == 0 {
 		t.Skip("root kill is refused before the allow list")

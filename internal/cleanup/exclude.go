@@ -29,14 +29,19 @@ type Excluder struct {
 
 // NewExcluder validates patterns and builds an Excluder. home expands "~".
 func NewExcluder(patterns []string, home string) (*Excluder, error) {
-	e := &Excluder{home: realPath(home)}
+	e := &Excluder{home: canonPath(realPath(home))}
 	for _, raw := range patterns {
 		p := strings.TrimSpace(raw)
 		if p == "" {
 			return nil, fmt.Errorf("빈 제외 패턴")
 		}
+		p = tildeSlash(p)
 		if p == "~" || strings.HasPrefix(p, "~/") {
 			p = home + strings.TrimPrefix(p, "~")
+		}
+		p = patternPath(p)
+		if err := checkPattern(raw, p); err != nil {
+			return nil, fmt.Errorf("제외 패턴 %q: %w", raw, err)
 		}
 		switch {
 		case !strings.Contains(strings.TrimRight(p, "/"), "/") && !strings.HasPrefix(p, "/"):
@@ -89,6 +94,7 @@ func (e *Excluder) Match(path string) bool {
 }
 
 func (e *Excluder) match(path string) bool {
+	path = canonPath(path)
 	segs := splitPath(path)
 	for i := 1; i <= len(segs); i++ {
 		for _, pat := range e.paths {
@@ -100,7 +106,7 @@ func (e *Excluder) match(path string) bool {
 	// Names are checked below the home directory so "Users" or the user's
 	// own account name cannot exclude everything.
 	named := segs
-	if rest, ok := strings.CutPrefix(path, e.home+string(filepath.Separator)); ok {
+	if rest, ok := strings.CutPrefix(path, e.home+"/"); ok {
 		named = splitPath(rest)
 	}
 	for _, seg := range named {
@@ -123,12 +129,12 @@ func resolvedPatternSegs(segs []string) []string {
 	if n == 0 {
 		return nil
 	}
-	prefix := "/" + strings.Join(segs[:n], "/")
+	prefix := fsPrefix(segs[:n])
 	real := realPath(prefix)
-	if real == prefix {
+	if canonPath(real) == canonPath(prefix) {
 		return nil
 	}
-	out := append(splitPath(real), segs[n:]...)
+	out := append(splitPath(canonPath(real)), segs[n:]...)
 	return out
 }
 

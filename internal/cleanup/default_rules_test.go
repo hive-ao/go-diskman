@@ -3,7 +3,6 @@
 package cleanup
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,12 +12,12 @@ import (
 )
 
 func TestDefaultRulesValid(t *testing.T) {
-	for goos, data := range map[string][]byte{"darwin": darwinRules, "linux": linuxRules} {
-		t.Run(goos, func(t *testing.T) { checkDefaultRules(t, data) })
+	for goos, data := range map[string][]byte{"darwin": darwinRules, "linux": linuxRules, "windows": windowsRules} {
+		t.Run(goos, func(t *testing.T) { checkDefaultRules(t, goos, data) })
 	}
 }
 
-func checkDefaultRules(t *testing.T, data []byte) {
+func checkDefaultRules(t *testing.T, goos string, data []byte) {
 	var rules []Rule
 	if err := yaml.Unmarshal(data, &rules); err != nil {
 		t.Fatal(err)
@@ -59,8 +58,10 @@ func checkDefaultRules(t *testing.T, data []byte) {
 				t.Errorf("%s: files rules need paths, name_glob and older_than", r.ID)
 			}
 		case r.Action == ActionManual:
-			if len(r.Paths) == 0 || r.ManualCommand == "" || !strings.HasPrefix(r.ManualCommand, "sudo ") {
-				t.Errorf("%s: manual rules need paths and a sudo manual_command", r.ID)
+			// Unix hands over a sudo command; Windows has no sudo, its commands
+			// are for an elevated PowerShell.
+			if len(r.Paths) == 0 || r.ManualCommand == "" || (goos != "windows" && !strings.HasPrefix(r.ManualCommand, "sudo ")) {
+				t.Errorf("%s: manual rules need paths and a sudo manual_command (a PowerShell one on windows)", r.ID)
 			}
 		case r.Action == ActionContents || r.Action == ActionRemove:
 			if len(r.Paths) == 0 {
@@ -95,7 +96,7 @@ func TestCollectDropsDuplicatePaths(t *testing.T) {
 
 // go-build-cache-stale: 3시간 넘게 안 쓰인 캐시 파일만 후보·삭제, 최근 파일과 맨 위 관리 파일은 남는다.
 func TestGoBuildCacheStaleRule(t *testing.T) {
-	for goos, data := range map[string][]byte{"darwin": darwinRules, "linux": linuxRules} {
+	for goos, data := range map[string][]byte{"darwin": darwinRules, "linux": linuxRules, "windows": windowsRules} {
 		t.Run(goos, func(t *testing.T) {
 			var rules []Rule
 			if err := yaml.Unmarshal(data, &rules); err != nil {
@@ -113,7 +114,8 @@ func TestGoBuildCacheStaleRule(t *testing.T) {
 			r := *rule
 			r.Requires = "" // 이 기계에 go가 없어도 규칙 모양만 시험한다
 			env := testEnv(t)
-			dir := filepath.Join(env.Home, strings.TrimPrefix(r.Paths[0], "~/"))
+			env.LocalAppData = filepath.Join(env.Home, "AppData", "Local")
+			dir := env.expandHome(r.Paths[0])
 			old := time.Now().Add(-4 * time.Hour)
 			recent := time.Now().Add(-10 * time.Minute)
 			files := map[string]time.Time{
@@ -123,7 +125,7 @@ func TestGoBuildCacheStaleRule(t *testing.T) {
 			for f, mt := range files {
 				p := filepath.Join(dir, f)
 				mkfile(t, p, 8192)
-				if err := os.Chtimes(p, mt, mt); err != nil {
+				if err := chtimes(p, mt, mt); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -139,6 +141,39 @@ func TestGoBuildCacheStaleRule(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// 같은 id는 OS가 달라도 같은 그룹이다 — safe는 전부 지워도 되는 것이고 review는 사람이 고르는 것이라,
+// 한 OS에서만 느슨하게 분류하면 같은 도구가 OS마다 다르게 취급된다(docs/tasks/20261229-windows-clean.md).
+func TestWindowsRulesKeepTheGroupOfTheSameIDElsewhere(t *testing.T) {
+	groups := func(data []byte) map[string]Group {
+		var rules []Rule
+		if err := yaml.Unmarshal(data, &rules); err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]Group{}
+		for _, r := range rules {
+			m[r.ID] = r.Group
+		}
+		return m
+	}
+	win := groups(windowsRules)
+	shared := 0
+	for name, data := range map[string][]byte{"darwin": darwinRules, "linux": linuxRules} {
+		for id, g := range groups(data) {
+			wg, ok := win[id]
+			if !ok || g == "" || wg == "" {
+				continue
+			}
+			shared++
+			if wg != g {
+				t.Errorf("%s: group is %q on windows but %q on %s", id, wg, g, name)
+			}
+		}
+	}
+	if shared == 0 {
+		t.Error("no rule id is shared with the other catalogs, so nothing was compared")
 	}
 }
 
@@ -166,7 +201,7 @@ func TestLinuxRulesHaveWSLDevCaches(t *testing.T) {
 // 부분 정리 규칙(action: files)이 같은 경로(또는 그 아래)를 통째로 다루는 다른 규칙과 겹치면
 // keep_nested가 켜져 있어야 한다(older_than이 있는 통째 규칙은 오래됐을 때만 후보라 제외). 없으면 dedupe가 파일을 전부 통째 규칙 몫으로 돌려 항목째 목록에서 빠진다.
 func TestFilesRulesOverlappingWholeRulesKeepNested(t *testing.T) {
-	for goos, data := range map[string][]byte{"darwin": darwinRules, "linux": linuxRules} {
+	for goos, data := range map[string][]byte{"darwin": darwinRules, "linux": linuxRules, "windows": windowsRules} {
 		t.Run(goos, func(t *testing.T) {
 			var rules []Rule
 			if err := yaml.Unmarshal(data, &rules); err != nil {

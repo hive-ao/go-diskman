@@ -5,29 +5,14 @@ package cleanup
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
-	"syscall"
 
 	"github.com/syakuis/go-diskman/internal/diskusage"
 )
 
 // isMountPoint is a variable so tests can simulate a mount.
 var isMountPoint = diskusage.IsMountPoint
-
-// forbiddenRel are paths under Home that no rule may target as a whole.
-var forbiddenRel = []string{
-	"",
-	"Library",
-	"Library/Caches",
-	"Library/Application Support",
-	"Library/Containers",
-	"Documents",
-	"Desktop",
-	"Downloads",
-}
 
 // realPath resolves symlinks in p; a path that does not exist is returned
 // cleaned so comparisons still work.
@@ -38,31 +23,34 @@ func realPath(p string) string {
 	return filepath.Clean(p)
 }
 
-// ownedByMe reports whether the current user owns p.
-func ownedByMe(p string) bool {
-	info, err := os.Lstat(p)
-	if err != nil {
-		return false
-	}
-	st, ok := info.Sys().(*syscall.Stat_t)
-	return ok && int(st.Uid) == os.Getuid()
+// isTopPath reports whether p has no parent left to walk up to: the root of a
+// filesystem ("/", "C:\" or a network share) or the "." of a relative path.
+// A loop that climbs with filepath.Dir must stop here; testing for "/" alone
+// never ends on Windows, where the parent of "C:\" is "C:\".
+func isTopPath(p string) bool {
+	return p == "/" || p == "." || filepath.Dir(p) == p
 }
 
+// within reports whether p lies strictly below root.
 func within(p, root string) bool {
-	return p != root && strings.HasPrefix(p, root+string(filepath.Separator))
+	return !samePath(p, root) && hasPathPrefix(p, root+string(filepath.Separator))
 }
 
-// checkPath rejects anything a rule must never delete: a symlink itself,
-// a mount point (deleting it would empty the mounted volume), a path whose
-// real location is outside Home, TmpDir and UserXDir, or one of the forbidden roots
-// (Home, ~/Library, ~/Library/Caches, ..., TmpDir).
+// checkPath rejects anything a rule must never delete: a symlink itself
+// (on Windows also a junction or any other reparse point, and a path with
+// one above it), a mount point (deleting it would empty the mounted volume),
+// a path whose real location is outside Home, TmpDir and UserXDir, or one of
+// the forbidden roots (Home, ~/Library, ~/Library/Caches, ..., TmpDir).
 func checkPath(path string, env Env) error {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
-	if info.Mode()&fs.ModeSymlink != 0 {
+	if isLink(info) {
 		return errors.New("심볼릭 링크는 대상이 아님")
+	}
+	if err := checkAncestors(path, env); err != nil {
+		return err
 	}
 
 	real := realPath(path)
@@ -72,11 +60,11 @@ func checkPath(path string, env Env) error {
 	home := realPath(env.Home)
 	tmp := realPath(env.TmpDir)
 
-	if real == tmp {
+	if samePath(real, tmp) {
 		return errors.New("금지 경로")
 	}
 	for _, rel := range forbiddenRel {
-		if real == filepath.Join(home, rel) {
+		if samePath(real, filepath.Join(home, rel)) {
 			return errors.New("금지 경로")
 		}
 	}

@@ -9,19 +9,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"syscall"
 	"testing"
 	"time"
 )
-
-// mkfifo makes a FIFO at path: open(O_RDONLY) on it blocks until a writer
-// shows up, which stands in for a macOS privacy folder whose open() hangs.
-func mkfifo(t *testing.T, path string) {
-	t.Helper()
-	if err := syscall.Mkfifo(path, 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func TestReadDirLimitedBlocksAndRemembers(t *testing.T) {
 	dir := t.TempDir()
@@ -66,7 +56,7 @@ func TestWalkDirVisitsOnceAndHonorsSkipDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{".", "a.txt", "keep", "keep/c.txt", "skip"}
+	want := []string{".", "a.txt", "keep", filepath.Join("keep", "c.txt"), "skip"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("visited %v, want %v", got, want)
 	}

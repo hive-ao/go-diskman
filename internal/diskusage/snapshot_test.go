@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -15,6 +16,9 @@ import (
 // more files than --top keeps, and returns it as a snapshot.
 func snapshotFixture(t *testing.T) *Snapshot {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows는 하드링크 공유 몫을 세지 않는다(스캔은 아직 미지원)")
+	}
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

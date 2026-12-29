@@ -78,6 +78,7 @@ func staleNames(t *testing.T, args ...string) ([]string, staleListOut) {
 }
 
 func TestCleanDryRunJSONHasStale(t *testing.T) {
+	skipOnWindows(t, "stale(오래되고 큰 항목)은 Windows에서 아직 지원하지 않는다")
 	home := staleCLIEnv(t)
 	// Stale roots are symlink-resolved, so item paths are real paths.
 	realHome, err := filepath.EvalSymlinks(home)
@@ -114,6 +115,7 @@ func TestCleanDryRunJSONHasStale(t *testing.T) {
 }
 
 func TestCleanStaleFlagsOverride(t *testing.T) {
+	skipOnWindows(t, "stale(오래되고 큰 항목)은 Windows에서 아직 지원하지 않는다")
 	home := staleCLIEnv(t)
 	if names, _ := staleNames(t, "--stale-min", "8KB", "--stale-days", "30"); strings.Join(names, ",") != "mid.bin,old.bin" &&
 		strings.Join(names, ",") != "old.bin,mid.bin" {
@@ -138,6 +140,7 @@ func TestCleanStaleFlagsOverride(t *testing.T) {
 }
 
 func TestCleanStaleConfig(t *testing.T) {
+	skipOnWindows(t, "stale(오래되고 큰 항목)은 Windows에서 아직 지원하지 않는다")
 	home := staleCLIEnv(t)
 	conf := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "diskman", "config.yaml")
 	set := func(stale string) {
@@ -197,6 +200,7 @@ func TestCleanStaleForbiddenFlagFails(t *testing.T) {
 }
 
 func TestCleanYesNeverTouchesStale(t *testing.T) {
+	skipOnWindows(t, "stale(오래되고 큰 항목)은 Windows에서 아직 지원하지 않는다")
 	home := staleCLIEnv(t)
 	code, out := exitCodeOf(t, "clean", "--yes", "--only", "t-cache", "--format", "json", "--stale-min", "8KB", "--stale-days", "0")
 	if code != cliutil.ExitOK {
@@ -214,6 +218,7 @@ func TestCleanYesNeverTouchesStale(t *testing.T) {
 }
 
 func TestAgentCleanListsStaleWithoutDeleteCommand(t *testing.T) {
+	skipOnWindows(t, "stale(오래되고 큰 항목)은 Windows에서 아직 지원하지 않는다")
 	staleCLIEnv(t)
 	code, out := exitCodeOf(t, "clean", "--agent", "--stale-min", "8KB")
 	if code != cliutil.ExitOK {

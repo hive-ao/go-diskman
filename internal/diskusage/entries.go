@@ -5,7 +5,6 @@ package diskusage
 import (
 	"io/fs"
 	"os"
-	"syscall"
 )
 
 // cloneAttr is what APFS says about how a file's blocks are shared with
@@ -75,10 +74,7 @@ func listDirStat(dir string) ([]entryInfo, error) {
 		}
 		e.mode = info.Mode() & fs.ModeType
 		e.size = diskUsage(info)
-		if st, ok := info.Sys().(*syscall.Stat_t); ok {
-			e.dev, e.ino = uint64(st.Dev), uint64(st.Ino)
-			e.multi = uint64(st.Nlink) > 1
-		}
+		e.dev, e.ino, e.multi = statIdentity(info)
 		out = append(out, e)
 	}
 	return out, nil

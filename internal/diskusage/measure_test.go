@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -19,11 +20,11 @@ func TestMeasureSizeAndNewest(t *testing.T) {
 	old := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
 	recent := time.Now().Add(-1 * time.Hour).Truncate(time.Second)
 	for _, p := range []string{dir, shallow, filepath.Join(dir, "x"), filepath.Join(dir, "x", "y")} {
-		if err := os.Chtimes(p, old, old); err != nil {
+		if err := setTimes(p, old); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Chtimes(deep, recent, recent); err != nil {
+	if err := setTimes(deep, recent); err != nil {
 		t.Fatal(err)
 	}
 
@@ -54,9 +55,9 @@ func TestNewerThanStopsAtRecentFile(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "old", "a"), 10)
 	writeFile(t, filepath.Join(dir, "x", "y", "recent"), 10)
 	old := time.Now().Add(-30 * 24 * time.Hour)
-	_ = filepath.Walk(dir, func(p string, _ os.FileInfo, _ error) error { return os.Chtimes(p, old, old) })
+	_ = filepath.Walk(dir, func(p string, _ os.FileInfo, _ error) error { return setTimes(p, old) })
 	now := time.Now()
-	if err := os.Chtimes(filepath.Join(dir, "x", "y", "recent"), now, now); err != nil {
+	if err := setTimes(filepath.Join(dir, "x", "y", "recent"), now); err != nil {
 		t.Fatal(err)
 	}
 	cutoff := time.Now().Add(-7 * 24 * time.Hour)
@@ -70,8 +71,12 @@ func TestNewerThanStopsAtRecentFile(t *testing.T) {
 }
 
 func TestIsMountPoint(t *testing.T) {
-	if !IsMountPoint("/") {
-		t.Error("/ must be a mount point")
+	root := "/"
+	if runtime.GOOS == "windows" {
+		root = filepath.VolumeName(t.TempDir()) + `\`
+	}
+	if !IsMountPoint(root) {
+		t.Errorf("%s must be a mount point", root)
 	}
 	if IsMountPoint(t.TempDir()) {
 		t.Error("a temp dir must not be a mount point")
@@ -79,7 +84,11 @@ func TestIsMountPoint(t *testing.T) {
 }
 
 func TestContainsSocket(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "sk")
+	base := "/tmp" // short on purpose: a unix socket path is limited to ~104 bytes
+	if runtime.GOOS == "windows" {
+		base = os.TempDir()
+	}
+	dir, err := os.MkdirTemp(base, "sk")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +99,11 @@ func TestContainsSocket(t *testing.T) {
 	}
 	l, err := net.Listen("unix", filepath.Join(dir, "agent", "s"))
 	if err != nil {
+		if runtime.GOOS == "windows" {
+			// A unix socket path is limited to about 108 bytes: a deep %TEMP% is
+			// the machine's, not a fault of the code under test.
+			t.Skipf("이 Windows의 임시 폴더 경로가 AF_UNIX 경로 길이 제한을 넘을 수 있다: %v", err)
+		}
 		t.Fatal(err)
 	}
 	defer l.Close()
@@ -110,7 +124,7 @@ func TestActiveShallowStopsAtDepth(t *testing.T) {
 	cutoff := time.Now().Add(-24 * time.Hour)
 	for _, p := range []string{dir, filepath.Join(dir, "a"), filepath.Join(dir, "a", "b"), filepath.Join(dir, "a", "b", "c"),
 		filepath.Join(dir, "a", "b", "c", "d"), filepath.Join(dir, "a", "near.txt")} {
-		if err := os.Chtimes(p, old, old); err != nil {
+		if err := setTimes(p, old); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -121,7 +135,7 @@ func TestActiveShallowStopsAtDepth(t *testing.T) {
 	if !ActiveShallow(dir, cutoff, 5) {
 		t.Error("a change within the depth limit must be seen")
 	}
-	if err := os.Chtimes(filepath.Join(dir, "a", "near.txt"), time.Now(), time.Now()); err != nil {
+	if err := setTimes(filepath.Join(dir, "a", "near.txt"), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if !ActiveShallow(dir, cutoff, 2) {
