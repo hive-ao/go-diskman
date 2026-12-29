@@ -28,6 +28,10 @@
 
 - [x] WSL2 안에서 디스크·정리·메모리 쓰기 — Linux 규칙·vhdx 안내·/proc 메모리 ([20261108-wsl.md](20261108-wsl.md)) — 설계: [design-wsl.md](../design-wsl.md)
 
+## Windows
+
+- [ ] Windows 네이티브 `diskman clean` — 안전장치·사용 중 판정·규칙 파일 ([20261229-windows-clean.md](20261229-windows-clean.md)) — 구현·검증 끝, 사람이 일반 터미널 삭제 1회·맥 `go test` 확인 남음 — 설계: [design-windows.md](../design-windows.md)
+
 ## 스캔 정확도
 
 - [x] 하드링크 공유 몫·권한 거부 수·마운트 루트 숨은 공간 ([20261202-scan-accuracy.md](20261202-scan-accuracy.md)) — 설계: [design.md](../design.md) 「하드링크」·「권한 거부와 숨은 공간」
