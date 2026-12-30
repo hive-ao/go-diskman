@@ -1,6 +1,6 @@
 # Windows에서 `diskman clean` 쓰기
 
-- 시작: 2026-12-29 · 상태: **구현·검증 끝 — 사람이 일반 터미널에서 실제 삭제 1회와 맥에서 `go test ./...`를 확인하면 닫는다**(아래 「남은 일」). 현행 설계는 [design-windows.md](../design-windows.md).
+- 시작: 2026-12-29 · 상태: **구현·검증 끝 — 사람이 Windows 일반 터미널에서 실제 삭제 1회를 확인하면 닫는다**(아래 「남은 일」). 현행 설계는 [design-windows.md](../design-windows.md).
 - 사람 결정(2026-12-29): 「AI가 아니라 go-diskman으로 Windows를 정리할 수 있어야 한다」. 범위는 `clean`부터(A안).
   2026-11-08의 「Windows 네이티브는 하지 않는다」([design-wsl.md](../design-wsl.md) 비목표, `AGENTS.md`)를 **`clean`에 한해** 뒤집는다.
 - 이 저장소를 다른 세션이 만지지 않음을 사람이 확인했다(2026-12-29).
@@ -142,6 +142,6 @@ macOS·WSL의 `go test ./...`는 이 세션이 돌릴 수 없다. 사람이 맥�
 ## 남은 일
 
 - 사람: 일반 터미널(Windows Terminal·PowerShell)에서 `diskman clean`으로 실제 삭제 1회 — 체크리스트 키 입력과 `Get-PSDrive` 여유 공간 변화 확인(6단계).
-- 사람: 맥에서 `go test ./...`(이 변경은 Windows에서 만들었고 darwin은 교차 `vet`·빌드만 통과했다). Linux는 WSL2에서 전체 테스트가 통과했다.
-- 사람 결정: 릴리스 워크플로(`.github/workflows/release.yml`)에 Windows 바이너리를 넣을지 — 공개 산출물이 바뀌는 일이라 손대지 않았다.
+- ~~맥에서 `go test ./...`~~ — 통과(2026-12-30, 교차 `vet` 네 대상도 통과). Linux는 WSL2에서 전체 테스트가 통과했다.
+- ~~사람 결정: 릴리스 워크플로에 Windows 바이너리를 넣을지~~ — 넣는다(사람 결정 2026-12-30, v0.1.4부터).
 - 후속: 폴더 스캔·`-i`·`mem`·stale(휴지통 이동은 `SHFileOperation`/`IFileOperation`)의 Windows 지원, 할당 크기·하드링크 몫, Windows용 `--discover` 패턴, arm64·Windows 10 실행 확인(arm64·386은 컴파일만 통과).

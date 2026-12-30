@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-30
+- release: 릴리스에 Windows 바이너리 `diskman-windows-amd64.exe`를 더한다(v0.1.4부터).
+
 ## 2026-12-29
 - clean: Windows 네이티브에서 `diskman clean`을 쓴다(폴더 스캔·`-i`·`mem`·stale은 안내만). 같은 id는 macOS·Linux와 같은 그룹인 `rules/windows.yaml`, junction·reparse point 거부, 열린 파일·명령줄 경로로 사용 중 판정, `clean.exclude` Windows 경로 대응. macOS·Linux 동작은 그대로(유닉스 코드는 `*_unix.go`로 이동). 자세한 내용은 `changelog/20261229.md`.
 

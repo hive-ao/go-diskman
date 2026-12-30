@@ -1,7 +1,7 @@
 name: release
 
-# 태그(vX.Y.Z)를 push하면 darwin·linux × arm64·amd64 바이너리 네 벌을 빌드해 이 저장소 Release에 올린다.
-# 자산 이름: diskman-<os>-<arch>, 체크섬: checksums.txt. 난독화 없음.
+# 태그(vX.Y.Z)를 push하면 darwin·linux × arm64·amd64와 windows amd64 바이너리 다섯 벌을 빌드해 이 저장소 Release에 올린다.
+# 자산 이름: diskman-<os>-<arch>(windows는 끝에 .exe), 체크섬: checksums.txt. 난독화 없음.
 # workflow_dispatch: 입력한 기존 태그를 다시 빌드해 자산을 덮어쓴다(새 버전 번호를 만들지 않는다).
 #   버전 번호(태그)는 사람이 정한다 — 이 워크플로는 태그를 만들지 않는다.
 
@@ -39,7 +39,7 @@ jobs:
           go vet ./...
           go test ./...
 
-      - name: 네 대상 빌드
+      - name: 다섯 대상 빌드
         env:
           CGO_ENABLED: '0'
         run: |
@@ -50,6 +50,7 @@ jobs:
               GOOS=$os GOARCH=$arch go build -ldflags="-s -w" -o "dist/diskman-$os-$arch" ./cmd/
             done
           done
+          GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o dist/diskman-windows-amd64.exe ./cmd/
           (cd dist && shasum -a 256 diskman-* > checksums.txt)
           ls -l dist
 

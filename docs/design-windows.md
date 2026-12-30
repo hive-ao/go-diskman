@@ -114,7 +114,7 @@ macOS는 `lsof`, Linux는 `/proc/<pid>/fd`로 열린 파일을 본다. Windows�
   관리자 권한 셸에서 실행해도 diskman은 거부하지 않는다(유닉스의 root 거부와 달리 Windows는 홈이 그대로다) — 관리자 권한으로 만든 파일은 소유자가 Administrators라 `tmp-old`가 건너뛴다.
 - 삭제 직전 재확인과 실제 삭제 사이에 폴더를 junction으로 바꿔치는 경쟁(TOCTOU)은 유닉스의 심볼릭 링크와 같은 부류의 한계이고, 사용 중 여부는 목록을 만들 때와 삭제 직전에 본다.
 - Git Bash(mintty)는 콘솔이 아니라서 `isatty`가 거짓일 수 있다 — 그러면 체크리스트 대신 목록만 나온다.
-- 릴리스 워크플로(`.github/workflows/release.yml`)는 Windows를 만들지 않는다. `build.sh`는 `dist/diskman-windows-amd64.exe`를 만든다.
+- 릴리스 워크플로(`.github/workflows/release.yml`)와 `build.sh`는 `diskman-windows-amd64.exe`를 만든다. 릴리스 러너는 리눅스라 Windows 테스트는 돌지 않는다.
 
 ## 검증
 

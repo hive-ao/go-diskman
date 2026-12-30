@@ -27,10 +27,10 @@ Go, `spf13/cobra`, `golang.org/x/sys`(unix·windows), `gopkg.in/yaml.v3`, `charm
 
 ## 설치 (릴리스 바이너리)
 
-[Releases](https://github.com/hive-ao/go-diskman/releases)에 `diskman-<os>-<arch>`(darwin·linux × arm64·amd64)와 `checksums.txt`가 있다.
+[Releases](https://github.com/hive-ao/go-diskman/releases)에 `diskman-<os>-<arch>`(darwin·linux × arm64·amd64), `diskman-windows-amd64.exe`, `checksums.txt`가 있다.
 태그(`vX.Y.Z`)를 push하면 `.github/workflows/release.yml`이 빌드해 올리고, 버전 번호(태그)는 사람이 정한다. 이미 있는 태그를
 다시 빌드하려면 Actions의 `release`를 `tag` 입력과 함께 수동 실행한다. 라이선스는 MIT([LICENSE](LICENSE)).
-Windows 바이너리는 릴리스에 아직 없다 — 소스에서 빌드한다(아래 「Windows」).
+Windows 바이너리는 v0.1.4부터 있다(쓸 수 있는 명령은 아래 「Windows」).
 
 ```bash
 curl -fsSL -o diskman https://github.com/hive-ao/go-diskman/releases/latest/download/diskman-darwin-arm64
